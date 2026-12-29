@@ -49,13 +49,53 @@
     return `${MONTH_NAMES_TR[(m - 1) % 12].slice(0, 3)} ${String(y).slice(-2)}`;
   }
 
-  function formatTRY(amount) {
+  function formatTRY(amount, showDecimals) {
     const num = Number(amount) || 0;
+    const dec = showDecimals ? 2 : 0;
     return new Intl.NumberFormat("tr-TR", {
       style: "currency",
       currency: "TRY",
-      maximumFractionDigits: 0
-    }).format(Math.round(num));
+      minimumFractionDigits: dec,
+      maximumFractionDigits: dec
+    }).format(showDecimals ? num : Math.round(num));
+  }
+
+  /**
+   * Doviz bazli maas hesabi:
+   * beklenen = (base + mesai) * kur + yemek
+   * fark = yatan - beklenen (yatan girilmisse)
+   * activeAmount = yatan > 0 ? yatan : beklenen
+   */
+  function computeSalary(salary) {
+    const s = salary || {};
+    const base = Number(s.base) || 0;
+    const kur = Number(s.kur) || 0;
+    const mesai = Number(s.mesai) || 0;
+    const yemek = Number(s.yemek) || 0;
+    const yatan = Number(s.yatan) || 0;
+    const baseTRY = base * kur;
+    const mesaiTRY = mesai * kur;
+    const beklenen = Math.round((baseTRY + mesaiTRY + yemek) * 100) / 100;
+    const hasYatan = yatan > 0;
+    const fark = hasYatan ? Math.round((yatan - beklenen) * 100) / 100 : 0;
+    const activeAmount = hasYatan ? yatan : beklenen;
+    // Gelecek aylar icin mesaisiz temel ongorusu (base * kur + yemek) veya beklenen
+    const recurringForecast = Math.round((baseTRY + yemek) * 100) / 100;
+    return {
+      base,
+      kur,
+      mesai,
+      yemek,
+      baseTRY,
+      mesaiTRY,
+      beklenen,
+      yatan,
+      hasYatan,
+      fark,
+      activeAmount,
+      recurringForecast,
+      received: Boolean(s.received)
+    };
   }
 
   function formatNum(amount, decimals) {
@@ -96,9 +136,18 @@
 
   function createEmptyData() {
     return {
-      schemaVersion: 1,
+      schemaVersion: 2,
       updatedAt: new Date().toISOString(),
       activeMonth: currentMonthKey(),
+      salary: {
+        base: 0,
+        kur: 34.25,
+        mesai: 0,
+        yemek: 0,
+        yatan: 0,
+        day: 1,
+        received: false
+      },
       incomes: [],
       fixedExpenses: [],
       loans: [],
@@ -118,7 +167,8 @@
       driveSync: {
         appsScriptUrl: "",
         secretKey: ""
-      }
+      },
+      monthHistory: []
     };
   }
 
@@ -127,48 +177,49 @@
     const [y, m] = m0.split("-").map(Number);
     const pad = (n) => String(n).padStart(2, "0");
     return {
-      schemaVersion: 1,
+      schemaVersion: 2,
       updatedAt: new Date().toISOString(),
       activeMonth: m0,
-      incomes: [
-        { id: "inc_maas", name: "Aylık Maaş", amount: 75000, day: 1, recurring: true, received: true },
-        { id: "inc_ek", name: "Yan Gelir / Prim", amount: 8000, day: 15, recurring: false, month: m0, received: false }
-      ],
+      salary: {
+        base: 3000,
+        kur: 34.25,
+        mesai: 55,
+        yemek: 4114,
+        yatan: 117741,
+        day: 1,
+        received: true
+      },
+      incomes: [],
       fixedExpenses: [
-        { id: "fix_kira", name: "Ev Kirası", category: "Konut", amount: 22000, day: 5, paid: true },
-        { id: "fix_aidat", name: "Aidat & Faturalar", category: "Fatura", amount: 4800, day: 12, paid: false },
-        { id: "fix_net", name: "İnternet & Telefon", category: "Abonelik", amount: 1450, day: 18, paid: false },
-        { id: "fix_market", name: "Aylık Mutfak Bütçesi", category: "Market", amount: 12000, day: 10, paid: false }
+        { id: "fix_kira", name: "Kira", category: "Konut", amount: 20000, day: 15, paid: false },
+        { id: "fix_bakici", name: "Bakıcı", category: "Aile", amount: 10000, day: 30, paid: false }
       ],
       loans: [
-        { id: "loan_1", name: "İhtiyaç Kredisi", monthlyPayment: 8500, totalInstallments: 12, remainingInstallments: 3, day: 20, paidThisMonth: false },
-        { id: "loan_2", name: "Taşıt Kredisi", monthlyPayment: 11200, totalInstallments: 24, remainingInstallments: 9, day: 25, paidThisMonth: false }
+        { id: "loan_arac", name: "Araç Kredi", monthlyPayment: 16000, totalInstallments: 24, remainingInstallments: 12, day: 5, paidThisMonth: false },
+        { id: "loan_ak", name: "Ak Kredi", monthlyPayment: 6450, totalInstallments: 12, remainingInstallments: 6, day: 28, paidThisMonth: false }
       ],
       cards: [
-        { id: "card_1", name: "Bonus / Garanti", color: "#059669", limit: 120000, cutoffDay: 15, dueDay: 25, billedBalance: 9400, billedPaid: false },
-        { id: "card_2", name: "Maximum / İş Bankası", color: "#2563EB", limit: 90000, cutoffDay: 24, dueDay: 4, billedBalance: 4200, billedPaid: true }
+        { id: "card_1", name: "Ana Kredi Kartı", color: "#059669", limit: 120000, cutoffDay: 15, dueDay: 25, billedBalance: 0, billedPaid: true }
       ],
       cardTransactions: [
-        { id: "tx_1", cardId: "card_1", description: "Haftalık Market", amount: 3600, installments: 1, date: `${y}-${pad(m)}-08` },
-        { id: "tx_2", cardId: "card_1", description: "Akaryakıt", amount: 2400, installments: 1, date: `${y}-${pad(m)}-19` },
-        { id: "tx_3", cardId: "card_2", description: "Elektronik (4 Taksit)", amount: 16000, installments: 4, date: `${y}-${pad(m)}-10` },
-        { id: "tx_4", cardId: "card_1", description: "Giyim (3 Taksit)", amount: 6900, installments: 3, date: `${y}-${pad(m)}-04` }
+        { id: "tx_1", cardId: "card_1", description: "Örnek Market Harcaması", amount: 4500, installments: 1, date: `${y}-${pad(m)}-10` }
       ],
       assets: {
-        TRY: 28000,
-        USD: 650,
-        EUR: 200,
-        GOLD_GR: 12.5
+        TRY: 0,
+        USD: 0,
+        EUR: 0,
+        GOLD_GR: 0
       },
       rates: {
-        USD: 38.5,
-        EUR: 41.5,
-        GOLD_GR: 3450
+        USD: 34.25,
+        EUR: 37.5,
+        GOLD_GR: 3100
       },
       driveSync: {
         appsScriptUrl: "",
         secretKey: ""
-      }
+      },
+      monthHistory: []
     };
   }
 
@@ -176,9 +227,10 @@
     const base = createEmptyData();
     if (!raw || typeof raw !== "object") return base;
     return {
-      schemaVersion: 1,
+      schemaVersion: 2,
       updatedAt: raw.updatedAt || new Date().toISOString(),
       activeMonth: typeof raw.activeMonth === "string" && /^\d{4}-\d{2}$/.test(raw.activeMonth) ? raw.activeMonth : base.activeMonth,
+      salary: Object.assign({}, base.salary, raw.salary || {}),
       incomes: Array.isArray(raw.incomes) ? raw.incomes : [],
       fixedExpenses: Array.isArray(raw.fixedExpenses) ? raw.fixedExpenses : [],
       loans: Array.isArray(raw.loans) ? raw.loans : [],
@@ -186,7 +238,8 @@
       cardTransactions: Array.isArray(raw.cardTransactions) ? raw.cardTransactions : [],
       assets: Object.assign({}, base.assets, raw.assets || {}),
       rates: Object.assign({}, base.rates, raw.rates || {}),
-      driveSync: Object.assign({}, base.driveSync, raw.driveSync || {})
+      driveSync: Object.assign({}, base.driveSync, raw.driveSync || {}),
+      monthHistory: Array.isArray(raw.monthHistory) ? raw.monthHistory : []
     };
   }
 
@@ -224,13 +277,19 @@
       };
     });
 
+    const sal = computeSalary(data.salary);
     const months = [];
     for (let m = 0; m < count; m++) {
       const mKey = addMonths(startMonth, m);
 
-      // 1) Gelirler
+      // 1) Gelirler (Doviz bazli maas + ek gelirler)
       let incomeTotal = 0;
       let incomeReceived = 0;
+      const salForMonth = m === 0 ? sal.activeAmount : sal.recurringForecast;
+      if (salForMonth > 0) {
+        incomeTotal += salForMonth;
+        if (m === 0 && sal.received) incomeReceived += salForMonth;
+      }
       (data.incomes || []).forEach((inc) => {
         const amt = Number(inc.amount) || 0;
         const applies = inc.recurring !== false || inc.month === mKey || (!inc.month && m === 0);
@@ -416,9 +475,34 @@
   function advanceToNextMonth(data) {
     const next = JSON.parse(JSON.stringify(data));
     const fc = computeForecast(data, 2);
+    const m0 = fc.months[0];
+    const sal = computeSalary(data.salary);
+
+    // Gecmis ay ozetini arsivle
+    next.monthHistory = Array.isArray(next.monthHistory) ? next.monthHistory : [];
+    next.monthHistory.unshift({
+      monthKey: data.activeMonth || currentMonthKey(),
+      label: m0.label,
+      salaryBeklenen: sal.beklenen,
+      salaryYatan: sal.yatan,
+      salaryFark: sal.fark,
+      incomeTotal: m0.incomeTotal,
+      totalOutflow: m0.totalOutflow,
+      netCashFlow: m0.netCashFlow,
+      archivedAt: new Date().toISOString()
+    });
+    if (next.monthHistory.length > 24) next.monthHistory = next.monthHistory.slice(0, 24);
+
     const nextMonth = addMonths(data.activeMonth || currentMonthKey(), 1);
     next.activeMonth = nextMonth;
     next.updatedAt = new Date().toISOString();
+
+    // Yeni ayda maas mesai ve yatan sifirlanir (base, kur ve yemek kalir)
+    if (next.salary) {
+      next.salary.mesai = 0;
+      next.salary.yatan = 0;
+      next.salary.received = false;
+    }
 
     // Tek seferlik eski gelirleri temizle, duzenli gelirleri yeni ayda bekliyor yap
     next.incomes = (next.incomes || [])
@@ -464,6 +548,7 @@
     formatMonthShort,
     formatTRY,
     formatNum,
+    computeSalary,
     firstStatementMonth,
     daysUntilCutoff,
     createEmptyData,

@@ -262,6 +262,28 @@ th { color: var(--muted); font-size: 0.76rem; text-transform: uppercase; letter-
 td.num, th.num { text-align: right; }
 
 .hidden { display: none !important; }
+body.privacy-mode .kpi-val,
+body.privacy-mode .amount-tag,
+body.privacy-mode .cc-metric strong,
+body.privacy-mode .salary-val {
+  filter: blur(7px);
+  user-select: none;
+}
+
+.salary-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 8px;
+  margin-top: 10px;
+}
+.salary-pill-box {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 9px 11px;
+}
+.salary-pill-box span { display: block; font-size: 0.74rem; color: var(--muted); }
+.salary-pill-box strong { display: block; font-size: 1rem; margin-top: 2px; }
 
 .toast {
   position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%);

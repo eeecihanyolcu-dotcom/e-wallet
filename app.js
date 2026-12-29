@@ -5,7 +5,7 @@
   "use strict";
 
   const FE = window.FinanceEngine;
-  const STORAGE_KEY = "ia_gen_ewallet_v1";
+  const STORAGE_KEY = "ia_gen_ewallet_v2";
 
   let state = loadLocalState();
   let fileHandle = null; // File System Access API (Google Drive Masaüstü canlı kayıt)
@@ -88,6 +88,7 @@
     $("hdr-month").textContent = m0.label;
 
     renderKPIs(m0, nw);
+    renderSalaryModule();
     renderCardSelects();
     updateQuickPreview();
     renderChecklist(m0);
@@ -96,6 +97,62 @@
     renderSimulator();
     renderAssetsTab(nw);
     renderDriveFields();
+    renderHistory();
+  }
+
+  function renderSalaryModule() {
+    const s = state.salary || {};
+    if (document.activeElement !== $("sal-base")) $("sal-base").value = s.base || 0;
+    if (document.activeElement !== $("sal-kur")) $("sal-kur").value = s.kur || 0;
+    if (document.activeElement !== $("sal-mesai")) $("sal-mesai").value = s.mesai || 0;
+    if (document.activeElement !== $("sal-yemek")) $("sal-yemek").value = s.yemek || 0;
+    if (document.activeElement !== $("sal-yatan")) $("sal-yatan").value = s.yatan || "";
+
+    const calc = FE.computeSalary(s);
+    const farkCls = calc.fark > 0 ? "text-green" : calc.fark < 0 ? "text-red" : "";
+    $("salary-summary").innerHTML = `
+      <div class="salary-pill-box">
+        <span>Base × Kur (${FE.formatNum(calc.base)} × ${FE.formatNum(calc.kur, 2)})</span>
+        <strong class="salary-val">${FE.formatTRY(calc.baseTRY, true)}</strong>
+      </div>
+      <div class="salary-pill-box">
+        <span>Mesai × Kur + Yemek</span>
+        <strong class="salary-val">${FE.formatTRY(calc.mesaiTRY + calc.yemek, true)}</strong>
+      </div>
+      <div class="salary-pill-box">
+        <span>Beklenen Toplam</span>
+        <strong class="salary-val text-blue">${FE.formatTRY(calc.beklenen, true)}</strong>
+      </div>
+      <div class="salary-pill-box">
+        <span>Fiilen Yatan</span>
+        <strong class="salary-val text-green">${calc.hasYatan ? FE.formatTRY(calc.yatan, true) : "Henüz girilmedi"}</strong>
+      </div>
+      <div class="salary-pill-box">
+        <span>Fark (Yatan − Beklenen)</span>
+        <strong class="salary-val ${farkCls}">${calc.hasYatan ? (calc.fark >= 0 ? "+" : "") + FE.formatTRY(calc.fark, true) : "—"}</strong>
+      </div>
+    `;
+  }
+
+  function renderHistory() {
+    const box = $("history-list");
+    if (!box) return;
+    const hist = state.monthHistory || [];
+    if (!hist.length) {
+      box.innerHTML = `<div style="font-size:0.82rem; color:var(--muted);">Henüz arşivlenmiş geçmiş ay yok. "Yeni Aya Geç" yaptığında her ayın özeti burada saklanır.</div>`;
+      return;
+    }
+    box.innerHTML = hist.map((h) => `
+      <div class="check-item">
+        <div>
+          <div class="check-title">🗓️ ${escapeHtml(h.label)}</div>
+          <div class="check-meta">Gelir: ${FE.formatTRY(h.incomeTotal)} · Çıkış: ${FE.formatTRY(h.totalOutflow)}</div>
+        </div>
+        <div class="check-right">
+          <strong class="amount-tag ${h.netCashFlow >= 0 ? "text-green" : "text-red"}">${h.netCashFlow >= 0 ? "+" : ""}${FE.formatTRY(h.netCashFlow)}</strong>
+        </div>
+      </div>
+    `).join("");
   }
 
   function renderKPIs(m0, nw) {
@@ -171,11 +228,26 @@
   function renderChecklist(m0) {
     const items = [];
 
+    const sal = FE.computeSalary(state.salary);
+    if (sal.activeAmount > 0) {
+      items.push({
+        kind: "salary",
+        id: "__salary__",
+        day: (state.salary && state.salary.day) || 1,
+        title: sal.hasYatan ? "💵 Maaş (Yatan)" : "💵 Maaş (Beklenen)",
+        meta: `Ayın ${(state.salary && state.salary.day) || 1}'i · Beklenen: ${FE.formatTRY(sal.beklenen, true)}`,
+        amount: sal.activeAmount,
+        done: sal.received,
+        isIncome: true
+      });
+    }
+
     (state.incomes || []).forEach((inc) => {
       if (inc.recurring === false && inc.month && inc.month !== state.activeMonth) return;
       items.push({
         kind: "income",
         id: inc.id,
+        day: inc.day || 1,
         title: `💰 ${inc.name}`,
         meta: `Gelir · Ayın ${inc.day || 1}'i`,
         amount: inc.amount,
@@ -188,6 +260,7 @@
       items.push({
         kind: "fixed",
         id: fx.id,
+        day: fx.day || 10,
         title: fx.name,
         meta: `Sabit Ödeme · Ayın ${fx.day || 10}'i`,
         amount: fx.amount,
@@ -200,6 +273,7 @@
       items.push({
         kind: "loan",
         id: ln.id,
+        day: ln.day || 20,
         title: `🏦 ${ln.name}`,
         meta: `Kredi · Kalan ${ln.remainingInstallments} taksit · Ayın ${ln.day || 20}'i`,
         amount: ln.monthlyPayment,
@@ -212,12 +286,19 @@
         items.push({
           kind: "card_billed",
           id: c.id,
+          day: c.dueDay || 25,
           title: `💳 ${c.name} (Kesilmiş Ekstre)`,
           meta: `Son ödeme: Ayın ${c.dueDay || 25}'i`,
           amount: c.billedBalance,
           done: Boolean(c.billedPaid)
         });
       }
+    });
+
+    // Odeme gunune gore kronolojik sirala (gelirler ustte, odemeler gun sirasina gore 1->31)
+    items.sort((a, b) => {
+      if (Boolean(a.isIncome) !== Boolean(b.isIncome)) return a.isIncome ? -1 : 1;
+      return (a.day || 1) - (b.day || 1);
     });
 
     const payOnly = items.filter((x) => !x.isIncome);
@@ -248,7 +329,9 @@
     box.querySelectorAll(".check-btn").forEach((btn) => {
       btn.onclick = async () => {
         const { kind, id } = btn.dataset;
-        if (kind === "income") {
+        if (kind === "salary") {
+          state.salary.received = !state.salary.received;
+        } else if (kind === "income") {
           const obj = state.incomes.find((x) => x.id === id);
           if (obj) obj.received = !obj.received;
         } else if (kind === "fixed") {
@@ -552,6 +635,29 @@
   // -------------------------------------------------------------------------
   // Etkilesimler
   // -------------------------------------------------------------------------
+  $("btn-privacy").onclick = () => {
+    const on = document.body.classList.toggle("privacy-mode");
+    $("btn-privacy").textContent = on ? "👁️ Göster" : "👁️ Gizle";
+  };
+
+  async function applySalaryInputs(showMsg) {
+    state.salary = Object.assign({}, state.salary || {}, {
+      base: Number($("sal-base").value) || 0,
+      kur: Number($("sal-kur").value) || 0,
+      mesai: Number($("sal-mesai").value) || 0,
+      yemek: Number($("sal-yemek").value) || 0,
+      yatan: Number($("sal-yatan").value) || 0
+    });
+    await saveState(true);
+    renderAll();
+    if (showMsg) showToast("Maaş hesabı güncellendi!");
+  }
+
+  ["sal-base", "sal-kur", "sal-mesai", "sal-yemek", "sal-yatan"].forEach((id) => {
+    $(id).addEventListener("input", () => applySalaryInputs(false));
+  });
+  $("btn-save-salary").onclick = () => applySalaryInputs(true);
+
   $("q-date").value = FE.todayISO();
   ["q-card", "q-amount", "q-inst", "q-date"].forEach((id) => {
     $(id).addEventListener("input", updateQuickPreview);

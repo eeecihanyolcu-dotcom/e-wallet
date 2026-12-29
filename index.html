@@ -21,6 +21,7 @@
         </div>
       </div>
       <div class="topbar-actions">
+        <button id="btn-privacy" class="btn btn-ghost btn-sm" type="button">👁️ Gizle</button>
         <button id="btn-quick-drive" class="btn btn-ghost btn-sm" type="button">☁️ Drive Dosyası Bağla</button>
         <button id="btn-quick-export" class="btn btn-ghost btn-sm" type="button">💾 JSON İndir</button>
         <button id="btn-next-month-top" class="btn btn-primary btn-sm" type="button">🗓️ Yeni Aya Geç</button>
@@ -39,6 +40,35 @@
     <!-- 1. KOKPIT SEKMESI -->
     <section id="tab-kokpit" class="tab-panel">
       <div id="kpi-grid" class="kpi-grid"></div>
+
+      <!-- Doviz Bazli Maas & Beklenen / Yatan / Fark Modulu -->
+      <div class="panel">
+        <div class="panel-head">
+          <div>
+            <h2>💵 Aylık Maaş Hesabı (Base × Kur + Mesai + Yemek → Beklenen vs Yatan)</h2>
+            <p>Değerleri değiştirdiğinde beklenen maaş, yatan farkı ve bütçe öngörün anında güncellenir.</p>
+          </div>
+          <button id="btn-save-salary" class="btn btn-green btn-sm" type="button">💾 Maaşı Güncelle</button>
+        </div>
+        <div class="form-grid">
+          <label class="field">Base (Döviz)
+            <input id="sal-base" type="number" step="50" placeholder="3000" />
+          </label>
+          <label class="field">Kur (₺)
+            <input id="sal-kur" type="number" step="0.01" placeholder="34.25" />
+          </label>
+          <label class="field">Mesai (Döviz)
+            <input id="sal-mesai" type="number" step="1" placeholder="55" />
+          </label>
+          <label class="field">Yemek (₺)
+            <input id="sal-yemek" type="number" step="10" placeholder="4114" />
+          </label>
+          <label class="field">Yatan (₺ — boşsa Beklenen alınır)
+            <input id="sal-yatan" type="number" step="10" placeholder="117741" />
+          </label>
+        </div>
+        <div id="salary-summary" class="salary-summary-grid"></div>
+      </div>
 
       <!-- Hizli KK Harcama & Ongoru Girisi -->
       <div class="panel">
@@ -382,15 +412,16 @@
       <div class="panel">
         <div class="panel-head">
           <div>
-            <h2>🗓️ Dönem ve Veri Yönetimi</h2>
-            <p>Yeni aya geçerken sabit giderler sıfırlanır, kredi taksitleri 1 düşer ve kesilmemiş KK harcamaları kesilmiş ekstreye aktarılır.</p>
+            <h2>🗓️ Dönem, Geçmiş Aylar ve Veri Yönetimi</h2>
+            <p>Yeni aya geçerken mevcut ay arşive kaydedilir, sabit giderler sıfırlanır, kredi taksitleri 1 düşer ve kesilmemiş KK harcamaları ekstreye taşınır.</p>
           </div>
         </div>
-        <div style="display:flex; gap:10px; flex-wrap:wrap;">
+        <div style="display:flex; gap:10px; flex-wrap:wrap; margin-bottom:12px;">
           <button id="btn-next-month" class="btn btn-primary" type="button">🗓️ Yeni Aya Geç</button>
           <button id="btn-reset-empty" class="btn btn-danger" type="button">🧹 Kendi Verilerimle Sıfırdan Başla</button>
           <button id="btn-load-sample" class="btn btn-ghost" type="button">✨ Örnek Veriyi Geri Yükle</button>
         </div>
+        <div id="history-list" class="checklist"></div>
       </div>
     </section>
   </div>
