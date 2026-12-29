@@ -384,6 +384,42 @@ body.privacy-mode .coop-num {
   color: #7dd3fc;
   font-style: italic;
 }
+.col-picker-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  margin-bottom: 10px;
+  padding: 8px 10px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.col-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--card);
+  color: var(--muted);
+  font-size: 0.74rem;
+  font-weight: 600;
+  cursor: pointer;
+  user-select: none;
+}
+.col-chip.on {
+  border-color: rgba(56, 189, 248, 0.55);
+  background: rgba(56, 189, 248, 0.14);
+  color: #e0f2fe;
+}
+.col-chip input {
+  width: auto;
+  margin: 0;
+  padding: 0;
+  accent-color: var(--primary);
+}
 .excel-table tbody tr:nth-child(even) { background: rgba(255, 255, 255, 0.02); }
 .excel-table tbody tr:hover { background: rgba(56, 189, 248, 0.09); }
 .excel-table tbody tr.row-overdue { background: rgba(239, 68, 68, 0.10); }

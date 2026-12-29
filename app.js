@@ -8,6 +8,39 @@
   const FE = window.FinanceEngine;
   const STORAGE_KEY = "ia_gen_ewallet_v3";
 
+  const COOP_COLS_KEY = "ia_gen_coop_cols_v1";
+  const COOP_COL_DEFS = [
+    { key: "idx", label: "#", num: false, cls: "col-idx", def: false },
+    { key: "period", label: "Dönem / Vade", num: false, def: true },
+    { key: "label", label: "Tür / Açıklama", num: false, def: false },
+    { key: "sched", label: "Planlanan (₺)", num: true, def: true },
+    { key: "payDate", label: "Ödeme Tarihi", num: false, def: true },
+    { key: "paid", label: "Ödenen (₺)", num: true, def: true },
+    { key: "eurRate", label: "EUR Kur", num: true, def: true },
+    { key: "eur", label: "Tutar (€)", num: true, def: true },
+    { key: "usd", label: "Tutar ($)", num: true, def: true },
+    { key: "gold", label: "Altın (gr)", num: true, def: false },
+    { key: "rem", label: "Kalan Anapara (₺)", num: true, def: false },
+    { key: "remTotal", label: "Total Kalan (₺)", num: true, def: true },
+    { key: "taz", label: "Tazminat (₺)", num: true, def: true },
+    { key: "status", label: "Durum", num: false, def: true }
+  ];
+
+  function loadCoopCols() {
+    const defMap = {};
+    COOP_COL_DEFS.forEach((c) => { defMap[c.key] = c.def; });
+    try {
+      const saved = JSON.parse(localStorage.getItem(COOP_COLS_KEY) || "null");
+      if (saved && typeof saved === "object") return Object.assign(defMap, saved);
+    } catch (_) {}
+    return defMap;
+  }
+
+  let coopVisibleCols = loadCoopCols();
+  function saveCoopCols() {
+    try { localStorage.setItem(COOP_COLS_KEY, JSON.stringify(coopVisibleCols)); } catch (_) {}
+  }
+
   let state = loadLocalState();
   let viewingMonth = state.activeMonth;
   let selectedHistoryYear = "ALL";
@@ -1161,6 +1194,33 @@
       btn.onclick = () => { coopFilter = btn.dataset.coopFilter; renderCooperativeTab(); };
     });
 
+    // 4.5) Sutun Secici Cubugu
+    const colBar = $("coop-col-bar");
+    if (colBar) {
+      colBar.innerHTML = `<span style="font-size:0.74rem; color:var(--muted); font-weight:700; margin-right:4px;">👁️ Sütunlar:</span>` +
+        COOP_COL_DEFS.map((c) => `
+          <label class="col-chip ${coopVisibleCols[c.key] ? "on" : ""}">
+            <input type="checkbox" data-coop-col="${c.key}" ${coopVisibleCols[c.key] ? "checked" : ""} />
+            ${escapeHtml(c.label)}
+          </label>
+        `).join("");
+      colBar.querySelectorAll("[data-coop-col]").forEach((inp) => {
+        inp.onchange = () => {
+          coopVisibleCols[inp.dataset.coopCol] = inp.checked;
+          saveCoopCols();
+          renderCooperativeTab();
+        };
+      });
+    }
+
+    const activeCols = COOP_COL_DEFS.filter((c) => coopVisibleCols[c.key]);
+    const headEl = $("coop-table-head");
+    if (headEl) {
+      headEl.innerHTML = `<tr>` + activeCols.map((c) =>
+        `<th class="${[c.num ? "num" : "", c.cls || ""].filter(Boolean).join(" ")}">${escapeHtml(c.label)}</th>`
+      ).join("") + `<th class="col-act">İşlem</th></tr>`;
+    }
+
     // 5) Excel Tablosu
     const filtered = res.rows.filter((r) => {
       if (coopFilter === "APSIYON") return Boolean(r.entry.apsiyonDebt);
@@ -1170,7 +1230,7 @@
       return true;
     });
 
-    let fSched = 0, fPaid = 0, fRem = 0, fTaz = 0, fTazPaid = 0, fTazUnpaid = 0;
+    let fSched = 0, fPaid = 0, fRem = 0, fRemTotal = 0, fTaz = 0, fTazPaid = 0, fTazUnpaid = 0;
     let fPaidEur = 0, fPaidUsd = 0, fPaidGold = 0;
     let fRemEur = 0, fRemUsd = 0, fRemGold = 0;
     let apsSepShown = false;
@@ -1178,9 +1238,14 @@
     const tbody = $("coop-table-body");
     tbody.innerHTML = filtered.length ? filtered.map((r, i) => {
       const en = r.entry;
+      const rowRemWithTaz = en.apsiyonDebt
+        ? Math.max(0, Math.round((r.apsiyonRemPrinTL + (r.tazUnpaidTL || 0)) * 100) / 100)
+        : r.remainingTL;
+
       fSched += r.scheduledTL;
       fPaid += r.paidTL;
       fRem += r.remainingTL;
+      fRemTotal += rowRemWithTaz;
       fTaz += r.calcTazminatTL;
       fTazPaid += r.tazPaidTL || 0;
       fTazUnpaid += r.tazUnpaidTL || 0;
@@ -1210,7 +1275,6 @@
         ? `Günlük +${FE.formatTRY(r.dailyInterestTL, true)} (%${FE.formatNum(r.monthlyRatePct, 2)}/ay)`
         : (r.recordedTazminatTL > 0 ? `PDF Ekstre: ${FE.formatTRY(r.recordedTazminatTL, true)}` : "");
 
-      // Odenen satirlarda kendi kuru, gelecek/kalan satirlarda guncel kur (~tahmini) goster
       const isFutureOnly = r.paidTL <= 0 && r.remainingTL > 0;
       const isPartial = r.paidTL > 0 && r.remainingTL > 1;
       const rowTotalEur = r.paidEUR + r.remEUR;
@@ -1239,27 +1303,29 @@
           ? `<span class="text-green" title="Apsiyon tarafından ödemenden kesilerek tahsil edildi">${FE.formatNum(r.tazPaidTL, 2)} ✓</span>`
           : `<span class="text-red" title="${escapeHtml(tazTitle)}">${FE.formatNum(r.tazUnpaidTL, 2)}</span>${r.tazPaidTL > 0 ? ` <span style="color:#86efac; font-size:0.7rem;" title="Ödemenden kesilen faiz">(+${FE.formatNum(r.tazPaidTL, 0)}✓)</span>` : ""}`);
 
-      return `
-        <tr class="${rowCls}">
-          <td class="col-idx">${i + 1}</td>
-          <td><strong>${escapeHtml(en.period || "")}</strong> <span style="color:var(--muted); font-size:0.72rem;">${en.dueDate ? formatDateTR(en.dueDate) : ""}</span></td>
-          <td title="${escapeHtml(en.notes || "")}">${en.apsiyonDebt ? "⚡ " : ""}${escapeHtml(en.label || en.type || "")}</td>
-          <td class="num coop-num">${FE.formatNum(r.scheduledTL, 0)}</td>
-          <td style="color:var(--muted);">${escapeHtml(payDates)}</td>
-          <td class="num coop-num ${r.paidTL > 0 ? "text-green" : ""}">${r.paidTL > 0 ? FE.formatNum(r.paidTL, 0) : "—"}</td>
-          <td class="num">${kurCell}</td>
-          <td class="num coop-num">${eurCell}</td>
-          <td class="num coop-num">${usdCell}</td>
-          <td class="num coop-num">${goldCell}</td>
-          <td class="num coop-num ${r.remainingTL > 0 ? "text-amber" : ""}">${r.remainingTL > 0 ? FE.formatNum(r.remainingTL, 0) : "0"}</td>
-          <td class="num coop-num">${tazCell}</td>
-          <td>${badgeMap[r.status] || ""}</td>
-          <td class="col-act">
-            <button type="button" class="btn btn-ghost btn-sm" style="padding:3px 7px;" data-edit-coop="${escapeHtml(en.id)}" title="Satırı Düzenle">✏️</button>
-          </td>
-        </tr>
-      `;
-    }).join("") : `<tr><td colspan="14" style="text-align:center; color:var(--muted); padding:16px;">Bu filtrede kayıt yok.</td></tr>`;
+      const cellMap = {
+        idx: `<td class="col-idx">${i + 1}</td>`,
+        period: `<td title="${escapeHtml(en.label || en.type || "")}"><strong>${escapeHtml(en.period || "")}</strong> <span style="color:var(--muted); font-size:0.72rem;">${en.dueDate ? formatDateTR(en.dueDate) : ""}</span></td>`,
+        label: `<td title="${escapeHtml(en.notes || "")}">${en.apsiyonDebt ? "⚡ " : ""}${escapeHtml(en.label || en.type || "")}</td>`,
+        sched: `<td class="num coop-num">${FE.formatNum(r.scheduledTL, 0)}</td>`,
+        payDate: `<td style="color:var(--muted);">${escapeHtml(payDates)}</td>`,
+        paid: `<td class="num coop-num ${r.paidTL > 0 ? "text-green" : ""}">${r.paidTL > 0 ? FE.formatNum(r.paidTL, 0) : "—"}</td>`,
+        eurRate: `<td class="num">${kurCell}</td>`,
+        eur: `<td class="num coop-num">${eurCell}</td>`,
+        usd: `<td class="num coop-num">${usdCell}</td>`,
+        gold: `<td class="num coop-num">${goldCell}</td>`,
+        rem: `<td class="num coop-num ${r.remainingTL > 0 ? "text-amber" : ""}">${r.remainingTL > 0 ? FE.formatNum(r.remainingTL, 0) : "0"}</td>`,
+        remTotal: `<td class="num coop-num ${rowRemWithTaz > 0 ? (r.tazUnpaidTL > 0 ? "text-red" : "text-amber") : ""}" title="Anapara + ödenmemiş faiz toplamı">${rowRemWithTaz > 0 ? FE.formatNum(rowRemWithTaz, 2) : "0"}</td>`,
+        taz: `<td class="num coop-num">${tazCell}</td>`,
+        status: `<td>${badgeMap[r.status] || ""}</td>`
+      };
+
+      return `<tr class="${rowCls}">` + activeCols.map((c) => cellMap[c.key]).join("") + `
+        <td class="col-act">
+          <button type="button" class="btn btn-ghost btn-sm" style="padding:3px 7px;" data-edit-coop="${escapeHtml(en.id)}" title="Satırı Düzenle">✏️</button>
+        </td>
+      </tr>`;
+    }).join("") : `<tr><td colspan="${activeCols.length + 1}" style="text-align:center; color:var(--muted); padding:16px;">Bu filtrede kayıt yok.</td></tr>`;
 
     const fRemWithTaz = fRem + fTaz;
     const fRemWithTazEur = curR.EUR > 0 ? fRemWithTaz / curR.EUR : fRemEur;
@@ -1270,47 +1336,58 @@
     const fTotalUsd = fPaidUsd + fRemWithTazUsd;
     const fTotalGold = fPaidGold + fRemWithTazGold;
 
-    $("coop-table-foot").innerHTML = `
-      <tr class="foot-paid">
-        <td colspan="3">✅ ÖDENEN TOPLAM (${filtered.length} satır)</td>
-        <td class="num coop-num">—</td>
-        <td>—</td>
-        <td class="num coop-num text-green">${FE.formatNum(fPaid, 0)} ₺</td>
-        <td class="num">${fPaidEur > 0 ? FE.formatNum(fPaid / fPaidEur, 2) : "—"}</td>
-        <td class="num coop-num text-green">€${FE.formatNum(fPaidEur, 1)}</td>
-        <td class="num coop-num text-green">$${FE.formatNum(fPaidUsd, 1)}</td>
-        <td class="num coop-num text-green">${FE.formatNum(fPaidGold, 2)} gr</td>
-        <td class="num">—</td>
-        <td class="num coop-num text-green" title="Ödemelerinden kesilerek tahsil edilen faiz">${fTazPaid > 0 ? FE.formatNum(fTazPaid, 2) + " ✓" : "—"}</td>
-        <td colspan="2"><span class="excel-badge paid">Ödenen</span></td>
-      </tr>
-      <tr class="foot-rem">
-        <td colspan="3">🗓️ ÖDENECEK (KALAN + KALAN FAİZ · Güncel Kur)</td>
-        <td class="num coop-num text-amber">${FE.formatNum(fRemWithTaz, 0)} ₺</td>
-        <td style="color:var(--muted); font-size:0.72rem;">Güncel Kur</td>
-        <td class="num">—</td>
-        <td class="num est-fx">~${FE.formatNum(curR.EUR, 2)}</td>
-        <td class="num coop-num est-fx">~€${FE.formatNum(fRemWithTazEur, 1)}</td>
-        <td class="num coop-num est-fx">~$${FE.formatNum(fRemWithTazUsd, 1)}</td>
-        <td class="num coop-num est-fx">~${FE.formatNum(fRemWithTazGold, 2)} gr</td>
-        <td class="num coop-num text-amber" title="Apsiyon kalan anapara (faiz kesintisi devri dahil)">${FE.formatNum(fRem + fTazPaid, 0)} ₺</td>
-        <td class="num coop-num text-red" title="Henüz ödenmemiş bekleyen faiz">${FE.formatNum(fTazUnpaid, 2)} ₺</td>
-        <td colspan="2"><span class="excel-badge upcoming">Ödenecek</span></td>
-      </tr>
-      <tr class="foot-total">
-        <td colspan="3">📊 GENEL TOPLAM (ÖDENEN + ÖDENECEK)</td>
-        <td class="num coop-num text-blue">${FE.formatNum(fTotalTL, 0)} ₺</td>
-        <td style="color:var(--muted); font-size:0.72rem;">Plan: ${FE.formatNum(fSched, 0)} ₺</td>
-        <td class="num coop-num text-green">${FE.formatNum(fPaid, 0)} ₺</td>
-        <td class="num">${fTotalEur > 0 ? FE.formatNum(fTotalTL / fTotalEur, 2) : "—"}</td>
-        <td class="num coop-num text-blue">€${FE.formatNum(fTotalEur, 1)}</td>
-        <td class="num coop-num text-blue">$${FE.formatNum(fTotalUsd, 1)}</td>
-        <td class="num coop-num text-blue">${FE.formatNum(fTotalGold, 2)} gr</td>
-        <td class="num coop-num text-amber">${FE.formatNum(fRem, 0)} ₺</td>
-        <td class="num coop-num text-red" title="Toplam tahakkuk eden faiz (Ödenen + Kalan)">${FE.formatNum(fTaz, 2)} ₺</td>
-        <td colspan="2"><span class="pill blue" style="padding:2px 7px; font-size:0.71rem;">Toplam</span></td>
-      </tr>
-    `;
+    function buildFootRow(cls, titleTxt, badgeHtml, map) {
+      let titlePlaced = false;
+      const cells = activeCols.map((c) => {
+        if (!titlePlaced && (c.key === "period" || c.key === "label" || c.key === "idx")) {
+          titlePlaced = true;
+          return `<td>${titleTxt}</td>`;
+        }
+        return map[c.key] || `<td class="${c.num ? "num" : ""}">—</td>`;
+      }).join("");
+      return `<tr class="${cls}">${cells}<td class="col-act">${badgeHtml}</td></tr>`;
+    }
+
+    $("coop-table-foot").innerHTML =
+      buildFootRow("foot-paid", `✅ ÖDENEN (${filtered.length})`, `<span class="excel-badge paid">Ödenen</span>`, {
+        sched: `<td class="num">—</td>`,
+        payDate: `<td>—</td>`,
+        paid: `<td class="num coop-num text-green">${FE.formatNum(fPaid, 0)} ₺</td>`,
+        eurRate: `<td class="num">${fPaidEur > 0 ? FE.formatNum(fPaid / fPaidEur, 2) : "—"}</td>`,
+        eur: `<td class="num coop-num text-green">€${FE.formatNum(fPaidEur, 1)}</td>`,
+        usd: `<td class="num coop-num text-green">$${FE.formatNum(fPaidUsd, 1)}</td>`,
+        gold: `<td class="num coop-num text-green">${FE.formatNum(fPaidGold, 2)} gr</td>`,
+        rem: `<td class="num">—</td>`,
+        remTotal: `<td class="num">—</td>`,
+        taz: `<td class="num coop-num text-green" title="Ödemelerden kesilerek tahsil edilen faiz">${fTazPaid > 0 ? FE.formatNum(fTazPaid, 2) + " ✓" : "—"}</td>`,
+        status: `<td>—</td>`
+      }) +
+      buildFootRow("foot-rem", `🗓️ ÖDENECEK (Faiz Dahil)`, `<span class="excel-badge upcoming">Kalan</span>`, {
+        sched: `<td class="num coop-num text-amber">${FE.formatNum(fRemWithTaz, 0)} ₺</td>`,
+        payDate: `<td style="color:var(--muted); font-size:0.72rem;">Güncel Kur</td>`,
+        paid: `<td class="num">—</td>`,
+        eurRate: `<td class="num est-fx">~${FE.formatNum(curR.EUR, 2)}</td>`,
+        eur: `<td class="num coop-num est-fx">~€${FE.formatNum(fRemWithTazEur, 1)}</td>`,
+        usd: `<td class="num coop-num est-fx">~$${FE.formatNum(fRemWithTazUsd, 1)}</td>`,
+        gold: `<td class="num coop-num est-fx">~${FE.formatNum(fRemWithTazGold, 2)} gr</td>`,
+        rem: `<td class="num coop-num text-amber">${FE.formatNum(fRem + fTazPaid, 0)} ₺</td>`,
+        remTotal: `<td class="num coop-num text-red" title="Apsiyon kalan anapara + ödenmemiş faiz">${FE.formatNum(fRemTotal, 2)} ₺</td>`,
+        taz: `<td class="num coop-num text-red" title="Henüz ödenmemiş bekleyen faiz">${FE.formatNum(fTazUnpaid, 2)} ₺</td>`,
+        status: `<td>—</td>`
+      }) +
+      buildFootRow("foot-total", `📊 GENEL TOPLAM`, `<span class="pill blue" style="padding:2px 7px; font-size:0.71rem;">Toplam</span>`, {
+        sched: `<td class="num coop-num text-blue">${FE.formatNum(fTotalTL, 0)} ₺</td>`,
+        payDate: `<td style="color:var(--muted); font-size:0.72rem;">Plan: ${FE.formatNum(fSched, 0)} ₺</td>`,
+        paid: `<td class="num coop-num text-green">${FE.formatNum(fPaid, 0)} ₺</td>`,
+        eurRate: `<td class="num">${fTotalEur > 0 ? FE.formatNum(fTotalTL / fTotalEur, 2) : "—"}</td>`,
+        eur: `<td class="num coop-num text-blue">€${FE.formatNum(fTotalEur, 1)}</td>`,
+        usd: `<td class="num coop-num text-blue">$${FE.formatNum(fTotalUsd, 1)}</td>`,
+        gold: `<td class="num coop-num text-blue">${FE.formatNum(fTotalGold, 2)} gr</td>`,
+        rem: `<td class="num coop-num text-amber">${FE.formatNum(fRem, 0)} ₺</td>`,
+        remTotal: `<td class="num coop-num text-red">${FE.formatNum(fRemTotal, 2)} ₺</td>`,
+        taz: `<td class="num coop-num text-red" title="Toplam tahakkuk eden faiz">${FE.formatNum(fTaz, 2)} ₺</td>`,
+        status: `<td>—</td>`
+      });
 
     tbody.querySelectorAll("[data-edit-coop]").forEach((btn) => {
       btn.onclick = () => openCoopEntryModal(btn.dataset.editCoop);
