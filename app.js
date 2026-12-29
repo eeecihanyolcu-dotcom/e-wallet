@@ -48,6 +48,8 @@
   let coopChartMode = "eur";
   let coopAsOf = FE.todayISO();
   let fileHandle = null;
+  let autoPushTimer = null;
+  let isSyncingDrive = false;
 
   const $ = (id) => document.getElementById(id);
 
@@ -89,8 +91,73 @@
         updateSyncBadge("⚠️ Dosya yazma izni yenilenmeli", "amber");
         if (!silent) showToast("Bağlı dosyaya yazılamadı — tekrar bağlayabilirsin.");
       }
+    } else if (state.driveSync && state.driveSync.appsScriptUrl && state.driveSync.secretKey) {
+      updateSyncBadge("☁️ Drive senkron bekleniyor...", "amber");
+      scheduleAutoDrivePush();
     } else {
       updateSyncBadge("● Tarayıcıda Kayıtlı", "");
+    }
+  }
+
+  function scheduleAutoDrivePush() {
+    clearTimeout(autoPushTimer);
+    autoPushTimer = setTimeout(() => {
+      autoDrivePushSilent();
+    }, 2000);
+  }
+
+  async function autoDrivePushSilent() {
+    const ds = state.driveSync || {};
+    if (!ds.appsScriptUrl || !ds.secretKey || isSyncingDrive) return;
+    isSyncingDrive = true;
+    try {
+      const res = await fetch(ds.appsScriptUrl, {
+        method: "POST",
+        headers: { "Content-Type": "text/plain;charset=utf-8" },
+        body: JSON.stringify({ secret: ds.secretKey, data: state })
+      });
+      const json = await res.json();
+      if (json && json.ok) {
+        const now = new Date();
+        const hhmm = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
+        updateSyncBadge(`☁️ Drive Otomatik Kayıt (${hhmm})`, "green");
+      } else {
+        updateSyncBadge("⚠️ Drive senkron hatası", "amber");
+      }
+    } catch (_) {
+      updateSyncBadge("⚠️ Drive çevrimdışı (yerelde kayıtlı)", "amber");
+    } finally {
+      isSyncingDrive = false;
+    }
+  }
+
+  async function autoDrivePullOnStartup() {
+    const ds = state.driveSync || {};
+    if (!ds.appsScriptUrl || !ds.secretKey || isSyncingDrive) return;
+    isSyncingDrive = true;
+    try {
+      const res = await fetch(`${ds.appsScriptUrl}?secret=${encodeURIComponent(ds.secretKey)}`);
+      const json = await res.json();
+      if (json && json.ok && json.data) {
+        const remoteTs = String(json.data.updatedAt || "");
+        const localTs = String(state.updatedAt || "");
+        if (remoteTs && (!localTs || remoteTs > localTs)) {
+          const keepSync = Object.assign({}, ds);
+          state = FE.validateAndMigrateData(json.data);
+          state.driveSync = keepSync;
+          viewingMonth = state.activeMonth;
+          try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (_) {}
+          renderAll();
+          updateSyncBadge("☁️ Drive Güncel", "green");
+          showToast("☁️ Google Drive'dan en güncel verin otomatik çekildi!");
+        } else {
+          updateSyncBadge("☁️ Drive Senkron Aktif", "green");
+        }
+      }
+    } catch (_) {
+      // Sessizce yerelden devam et
+    } finally {
+      isSyncingDrive = false;
     }
   }
 
@@ -1809,4 +1876,5 @@
   }
 
   renderAll();
+  autoDrivePullOnStartup();
 })();
