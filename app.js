@@ -1468,8 +1468,10 @@
       const curR = coop.currentRates || { EUR: 55.5, USD: 47.8, GOLD_GR: 5200 };
       const calc = FE.computeCooperative(coop, coopAsOf || FE.todayISO());
 
-      // Once odenmemis/kismi taksitler, sonra tum diger taksitler
-      const unpaidRows = calc.rows.filter((r) => r.remainingTL > 1);
+      // Once Apsiyon donemi odenmemis/kismi taksitler, sonra diger odenmemisler, sonra odenmisler
+      const apsUnpaid = calc.rows.filter((r) => r.entry.apsiyonDebt && r.remainingTL > 1);
+      const otherUnpaid = calc.rows.filter((r) => !r.entry.apsiyonDebt && r.remainingTL > 1);
+      const unpaidRows = apsUnpaid.concat(otherUnpaid);
       const paidRows = calc.rows.filter((r) => r.remainingTL <= 1).reverse();
       const ordered = unpaidRows.concat(paidRows);
 
