@@ -1,0 +1,18 @@
+{
+  "name": "e-Cüzdan & Ödeme Takibi",
+  "short_name": "e-Cüzdan",
+  "description": "Aylık ödeme takibi, kredi kartı ekstreleri ve kooperatif çizelgesi",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#0b1120",
+  "theme_color": "#0b1120",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
