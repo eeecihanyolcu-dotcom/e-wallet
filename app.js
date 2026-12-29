@@ -179,6 +179,7 @@
   function effectiveCardAmountForMonth0(card, fc) {
     const billed = Number(card.billedBalance) || 0;
     if (billed > 0) return { amount: billed, isEstimate: false };
+    if (card.billedConfirmed) return { amount: 0, isEstimate: false };
     const cs = fc.cardSummaries[card.id];
     const avg5 = (state.useCardAvgForecast !== false && cs) ? (cs.avg5 || 0) : 0;
     return { amount: avg5, isEstimate: avg5 > 0 };
@@ -405,11 +406,13 @@
         title: `💳 ${c.name}`,
         meta: billed > 0
           ? `Ekstre · Son ödeme: Ayın ${c.dueDay || 4}'i`
-          : eff.isEstimate
-            ? `Tahmini (Son 5 ay ort.) · Son ödeme: Ayın ${c.dueDay || 4}'i`
-            : `Ekstre: 0 ₺ · Son ödeme: Ayın ${c.dueDay || 4}'i`,
+          : c.billedConfirmed
+            ? `Ekstre Kesinleşti: 0 ₺ ✅ · Son ödeme: Ayın ${c.dueDay || 4}'i`
+            : eff.isEstimate
+              ? `Tahmini (Son 5 ay ort.) · Son ödeme: Ayın ${c.dueDay || 4}'i`
+              : `Ekstre: 0 ₺ · Son ödeme: Ayın ${c.dueDay || 4}'i`,
         amount: eff.amount,
-        done: billed > 0 ? Boolean(c.billedPaid) : eff.amount <= 0
+        done: billed > 0 ? Boolean(c.billedPaid) : (c.billedConfirmed || eff.amount <= 0)
       });
     });
 
@@ -792,14 +795,23 @@
       if (!obj) return;
       openEditModal("Kredi Kartı Ekstresini Düzenle", [
         { key: "name", label: "Kart Adı", type: "text", value: obj.name },
-        { key: "billedBalance", label: "Bu Ayki Ekstre Tutarı (₺ — 0 yaparsan 5 ay ort. tahmini gelir)", type: "number", step: "0.01", value: obj.billedBalance },
+        { key: "billedBalance", label: "Bu Ayki Ekstre Tutarı (₺ — 0 yazarsan 0 ₺ kesinleşir, boş bırakırsan 5 ay ort. tahmini gelir)", type: "number", step: "0.01", value: (obj.billedBalance > 0 || obj.billedConfirmed) ? obj.billedBalance : "" },
         { key: "dueDay", label: "Son Ödeme Günü (1-28)", type: "number", value: obj.dueDay || 4 }
       ], async (v) => {
         obj.name = String(v.name || obj.name).trim();
-        obj.billedBalance = Number(v.billedBalance) || 0;
+        const rawBal = String(v.billedBalance == null ? "" : v.billedBalance).trim();
+        if (rawBal === "") {
+          obj.billedBalance = 0;
+          obj.billedConfirmed = false;
+          obj.billedPaid = true;
+        } else {
+          obj.billedBalance = Math.max(0, Number(rawBal) || 0);
+          obj.billedConfirmed = true;
+          obj.billedPaid = obj.billedBalance <= 0;
+        }
         obj.dueDay = Math.max(1, Math.min(28, Number(v.dueDay) || 4));
-        if (obj.billedBalance > 0) obj.billedPaid = false;
-        await saveState(); renderAll(); showToast("Kart ekstresi güncellendi!");
+        await saveState(); renderAll();
+        showToast(obj.billedConfirmed && obj.billedBalance === 0 ? "Kart ekstresi 0 ₺ olarak kesinleştirildi ✅" : "Kart ekstresi güncellendi!");
       });
     } else if (kind === "income") {
       const obj = state.incomes.find((x) => x.id === id);

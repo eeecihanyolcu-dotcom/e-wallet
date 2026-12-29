@@ -635,7 +635,7 @@
       if (newBilled <= 0 && useAvg && cs && cs.avg5 > 0) {
         newBilled = cs.avg5;
       }
-      return Object.assign({}, c, { billedBalance: newBilled, billedPaid: newBilled <= 0 });
+      return Object.assign({}, c, { billedBalance: newBilled, billedConfirmed: false, billedPaid: newBilled <= 0 });
     });
 
     // Tum taksitleri onceki aylarda bitmis islemleri temizle
