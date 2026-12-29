@@ -590,10 +590,15 @@
       return Object.assign({}, ln, { remainingInstallments: rem, paidThisMonth: false });
     }).filter((ln) => ln.remainingInstallments > 0);
 
-    // Bu ay kesilmemis olan harcamalar yeni ayda kesilmis ekstreye donusur
+    // Bu ay kesilmemis olan harcamalar yeni ayda kesilmis ekstreye donusur;
+    // harcama girilmediyse ve 5 ay ortalamasi aciksa son 5 ay ortalamasi tahmini ekstre olarak gelir
+    const useAvg = data.useCardAvgForecast !== false;
     next.cards = (next.cards || []).map((c) => {
       const cs = fc.cardSummaries[c.id];
-      const newBilled = cs ? Math.round(cs.currentMonthUnbilled) : 0;
+      let newBilled = cs ? Math.round(cs.currentMonthUnbilled) : 0;
+      if (newBilled <= 0 && useAvg && cs && cs.avg5 > 0) {
+        newBilled = cs.avg5;
+      }
       return Object.assign({}, c, { billedBalance: newBilled, billedPaid: newBilled <= 0 });
     });
 

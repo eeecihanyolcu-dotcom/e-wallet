@@ -467,18 +467,25 @@
       });
     });
 
+    const fcNow = FE.computeForecast(state, 1);
     (state.cards || []).forEach((c) => {
-      if ((Number(c.billedBalance) || 0) > 0) {
-        items.push({
-          kind: "card_billed",
-          id: c.id,
-          day: c.dueDay || 25,
-          title: `💳 ${c.name} (Kesilmiş Ekstre)`,
-          meta: `Son ödeme: Ayın ${c.dueDay || 25}'i`,
-          amount: c.billedBalance,
-          done: Boolean(c.billedPaid)
-        });
-      }
+      const cs = fcNow.cardSummaries[c.id];
+      const billed = Number(c.billedBalance) || 0;
+      const avgEst = (state.useCardAvgForecast !== false && cs) ? (cs.avg5 || 0) : 0;
+      const displayAmt = billed > 0 ? billed : avgEst;
+      items.push({
+        kind: "card_billed",
+        id: c.id,
+        day: c.dueDay || 25,
+        title: `💳 ${c.name}`,
+        meta: billed > 0
+          ? `Kesilmiş ekstre · Son ödeme: Ayın ${c.dueDay || 25}'i`
+          : avgEst > 0
+            ? `Tahmini (Son 5 ay ort.) · Son ödeme: Ayın ${c.dueDay || 25}'i`
+            : `Ekstre: 0 ₺ · Son ödeme: Ayın ${c.dueDay || 25}'i`,
+        amount: displayAmt,
+        done: billed > 0 ? Boolean(c.billedPaid) : displayAmt <= 0
+      });
     });
 
     // Odeme gunune gore kronolojik sirala (gelirler ustte, odemeler gun sirasina gore 1->31)
@@ -599,26 +606,27 @@
                 <button class="btn btn-sm btn-danger" data-del-card="${escapeHtml(c.id)}" type="button">Sil</button>
               </div>
             </div>
+            ${c.limit > 0 ? `
             <div class="cc-bar"><div class="cc-bar-fill" style="width:${pct}%"></div></div>
             <div style="display:flex; justify-content:space-between; font-size:0.76rem; opacity:0.9;">
               <span>Kullanılan: ${FE.formatTRY(cs.usedLimit)} (%${pct})</span>
               <span>Limit: ${FE.formatTRY(c.limit)}</span>
-            </div>
+            </div>` : ""}
             <div class="cc-metrics">
               <div class="cc-metric">
-                <span>Kesilmiş Ekstre ${c.billedPaid ? "(Ödendi ✅)" : "(Bekliyor)"}</span>
+                <span>Bu Ay Ekstre ${c.billedPaid && c.billedBalance > 0 ? "(Ödendi ✅)" : ""}</span>
                 <strong>${FE.formatTRY(c.billedBalance)}</strong>
               </div>
               <div class="cc-metric">
-                <span>Bu Dönem Tahmini (Kesilmemiş)</span>
+                <span>Kesilmemiş Harcama</span>
                 <strong style="color:#fde047;">${FE.formatTRY(cs.currentMonthUnbilled)}</strong>
               </div>
               <div class="cc-metric">
-                <span>Gelecek Ay Tahmini (Son ${cs.avg5Months || 5} Ay Ort.)</span>
+                <span>Gelecek Ay (Son ${cs.avg5Months || 5} Ay Ort.)</span>
                 <strong style="color:#7dd3fc;">${FE.formatTRY(Math.max(cs.nextMonthUnbilled, cs.avg5 || 0))}</strong>
               </div>
               <div class="cc-metric">
-                <span>Girilen Gelecek Taksitler</span>
+                <span>Gelecek Taksitler</span>
                 <strong>${FE.formatTRY(cs.totalFutureDebt)}</strong>
               </div>
             </div>
