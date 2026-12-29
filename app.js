@@ -5,9 +5,11 @@
   "use strict";
 
   const FE = window.FinanceEngine;
-  const STORAGE_KEY = "ia_gen_ewallet_v2";
+  const STORAGE_KEY = "ia_gen_ewallet_v3";
 
   let state = loadLocalState();
+  let viewingMonth = state.activeMonth;
+  let selectedHistoryYear = "ALL";
   let fileHandle = null; // File System Access API (Google Drive Masaüstü canlı kayıt)
 
   const $ = (id) => document.getElementById(id);
@@ -80,19 +82,56 @@
   // -------------------------------------------------------------------------
   // Ana Render
   // -------------------------------------------------------------------------
+  function getAllMonthKeys() {
+    const set = new Set(Object.keys(state.monthlyLedger || {}));
+    set.add(state.activeMonth);
+    return Array.from(set).sort();
+  }
+
+  function renderMonthSelector() {
+    const keys = getAllMonthKeys();
+    if (!keys.includes(viewingMonth)) viewingMonth = state.activeMonth;
+    const sel = $("hdr-month-select");
+    sel.innerHTML = keys.slice().reverse().map((k) => {
+      const tag = k === state.activeMonth ? " (Güncel)" : "";
+      return `<option value="${k}" ${k === viewingMonth ? "selected" : ""}>${FE.formatMonthLabel(k)}${tag}</option>`;
+    }).join("");
+
+    const banner = $("past-month-banner");
+    if (viewingMonth !== state.activeMonth) {
+      banner.classList.remove("hidden");
+      banner.innerHTML = `
+        <span>📁 <strong>Geçmiş Ay Görünümü:</strong> ${FE.formatMonthLabel(viewingMonth)} (tüm geçmiş ödemeler ödendi olarak işlenmiştir)</span>
+        <button id="btn-back-active" class="btn btn-primary btn-sm" type="button">Güncel Aya Dön (${FE.formatMonthLabel(state.activeMonth)})</button>
+      `;
+      $("btn-back-active").onclick = () => { viewingMonth = state.activeMonth; renderAll(); };
+    } else {
+      banner.classList.add("hidden");
+    }
+  }
+
   function renderAll() {
     const fc = FE.computeForecast(state, 6);
     const nw = FE.computeNetWorth(state);
     const m0 = fc.months[0];
 
-    $("hdr-month").textContent = m0.label;
+    renderMonthSelector();
 
-    renderKPIs(m0, nw);
-    renderSalaryModule();
+    const isPast = viewingMonth !== state.activeMonth && state.monthlyLedger && state.monthlyLedger[viewingMonth];
+    if (isPast) {
+      const rec = state.monthlyLedger[viewingMonth];
+      renderPastMonthKokpit(rec);
+    } else {
+      $("salary-panel").classList.remove("hidden");
+      renderKPIs(m0, nw);
+      renderSalaryModule();
+      renderChecklist(m0);
+    }
+
     renderCardSelects();
     updateQuickPreview();
-    renderChecklist(m0);
     renderForecastChart(fc);
+    renderHistoryTab();
     renderCardsTab(fc);
     renderSimulator();
     renderAssetsTab(nw);
@@ -100,11 +139,135 @@
     renderHistory();
   }
 
+  function renderPastMonthKokpit(rec) {
+    $("salary-panel").classList.add("hidden");
+    const sal = rec.salary || {};
+    const inc = Number(rec.incomeTotal) || 0;
+    const out = Number(rec.totalOutflow) || 0;
+    const net = inc - out;
+    const items = rec.items || [];
+    const paidCount = items.filter((i) => i.paid !== false).length;
+
+    $("kpi-grid").innerHTML = `
+      <div class="kpi-card">
+        <div class="kpi-label">${escapeHtml(FE.formatMonthLabel(rec.monthKey))} Gelir</div>
+        <div class="kpi-val text-blue">${FE.formatTRY(inc)}</div>
+        <div class="kpi-sub">Base: €${FE.formatNum(sal.base || 0)} · Kur: ${FE.formatNum(sal.kur || 0, 2)} ₺</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Toplam Ödemeler</div>
+        <div class="kpi-val">${FE.formatTRY(out)}</div>
+        <div class="kpi-sub">${paidCount} / ${items.length} kalem ödendi ✅</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Beklenen / Fark</div>
+        <div class="kpi-val text-amber">${sal.beklenen ? FE.formatTRY(sal.beklenen) : "—"}</div>
+        <div class="kpi-sub">Fark: ${sal.fark != null ? FE.formatTRY(sal.fark, true) : "—"}</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Aylık Net Sonuç</div>
+        <div class="kpi-val ${net >= 0 ? "text-green" : "text-red"}">${net >= 0 ? "+" : ""}${FE.formatTRY(net)}</div>
+        <div class="kpi-sub">Geçmiş arşiv kaydı</div>
+      </div>
+    `;
+
+    $("checklist-badge").textContent = `${paidCount} / ${items.length} Ödendi ✅`;
+    const box = $("payment-checklist");
+    box.innerHTML = items.length ? items.map((it, idx) => `
+      <div class="check-item ${it.paid !== false ? "done" : ""}">
+        <div class="check-left">
+          <button type="button" class="check-btn" data-past-idx="${idx}">${it.paid !== false ? "✓" : ""}</button>
+          <div>
+            <div class="check-title">${escapeHtml(it.name)}</div>
+            <div class="check-meta">${escapeHtml(it.kind || "Ödeme")}${it.day ? " · Ayın " + it.day + "'i" : ""}</div>
+          </div>
+        </div>
+        <div class="check-right">
+          <span class="amount-tag">-${FE.formatTRY(it.amount)}</span>
+        </div>
+      </div>
+    `).join("") : `<div style="color:var(--muted); font-size:0.86rem;">Bu ayda kayıtlı harcama kalemi yok.</div>`;
+
+    box.querySelectorAll("[data-past-idx]").forEach((btn) => {
+      btn.onclick = async () => {
+        const i = Number(btn.dataset.pastIdx);
+        if (rec.items[i]) {
+          rec.items[i].paid = rec.items[i].paid === false ? true : false;
+          await saveState(true);
+          renderAll();
+        }
+      };
+    });
+  }
+
+  function renderHistoryTab() {
+    const ledger = state.monthlyLedger || {};
+    const keys = Object.keys(ledger).sort().reverse();
+    const years = Array.from(new Set(keys.map((k) => k.slice(0, 4)))).sort().reverse();
+    const bar = $("year-filter-bar");
+    bar.innerHTML = [`<button type="button" class="btn btn-sm ${selectedHistoryYear === "ALL" ? "btn-primary" : "btn-ghost"}" data-yr="ALL">Tümü (${keys.length})</button>`]
+      .concat(years.map((y) => `<button type="button" class="btn btn-sm ${selectedHistoryYear === y ? "btn-primary" : "btn-ghost"}" data-yr="${y}">${y}</button>`))
+      .join("");
+    bar.querySelectorAll("[data-yr]").forEach((b) => {
+      b.onclick = () => { selectedHistoryYear = b.dataset.yr; renderHistoryTab(); };
+    });
+
+    const filtered = selectedHistoryYear === "ALL" ? keys : keys.filter((k) => k.startsWith(selectedHistoryYear));
+    let sumInc = 0, sumOut = 0, kurSum = 0, kurCnt = 0;
+    filtered.forEach((k) => {
+      const r = ledger[k];
+      sumInc += Number(r.incomeTotal) || 0;
+      sumOut += Number(r.totalOutflow) || 0;
+      if (r.salary && Number(r.salary.kur) > 0) { kurSum += Number(r.salary.kur); kurCnt++; }
+    });
+    const sumNet = sumInc - sumOut;
+    $("yearly-kpi-grid").innerHTML = `
+      <div class="kpi-card"><div class="kpi-label">Seçili Dönem Toplam Gelir</div><div class="kpi-val text-blue">${FE.formatTRY(sumInc)}</div><div class="kpi-sub">${filtered.length} ay kayıtlı</div></div>
+      <div class="kpi-card"><div class="kpi-label">Seçili Dönem Toplam Gider</div><div class="kpi-val text-amber">${FE.formatTRY(sumOut)}</div><div class="kpi-sub">Sabit + Kredi + KK</div></div>
+      <div class="kpi-card"><div class="kpi-label">Seçili Dönem Net Fark</div><div class="kpi-val ${sumNet >= 0 ? "text-green" : "text-red"}">${sumNet >= 0 ? "+" : ""}${FE.formatTRY(sumNet)}</div><div class="kpi-sub">Gelir − Gider</div></div>
+      <div class="kpi-card"><div class="kpi-label">Ortalama EUR Kuru</div><div class="kpi-val">${kurCnt ? FE.formatNum(kurSum / kurCnt, 2) + " ₺" : "—"}</div><div class="kpi-sub">Ayın 25'i TCMB ort.</div></div>
+    `;
+
+    const tbody = $("ledger-table-body");
+    if (!filtered.length) {
+      tbody.innerHTML = `<tr><td colspan="7" style="color:var(--muted);">Henüz geçmiş ay kaydı yok. Excel'den aktarılan <code>butce_data.json</code> dosyasını yükleyebilirsin.</td></tr>`;
+      return;
+    }
+    tbody.innerHTML = filtered.map((k) => {
+      const r = ledger[k];
+      const inc = Number(r.incomeTotal) || 0;
+      const out = Number(r.totalOutflow) || 0;
+      const net = inc - out;
+      const s = r.salary || {};
+      const allPaid = (r.items || []).every((i) => i.paid !== false);
+      return `
+        <tr style="cursor:pointer;" data-jump-month="${k}">
+          <td><strong>${escapeHtml(FE.formatMonthLabel(k))}</strong></td>
+          <td class="num">${s.base ? "€" + FE.formatNum(s.base) : "—"}</td>
+          <td class="num">${s.kur ? FE.formatNum(s.kur, 2) + " ₺" : "—"}</td>
+          <td class="num text-blue">${FE.formatTRY(inc)}</td>
+          <td class="num">${FE.formatTRY(out)}</td>
+          <td class="num"><strong class="${net >= 0 ? "text-green" : "text-red"}">${net >= 0 ? "+" : ""}${FE.formatTRY(net)}</strong></td>
+          <td><span class="pill ${allPaid ? "green" : "amber"}">${allPaid ? "Ödendi ✅" : "Devam"}</span></td>
+        </tr>
+      `;
+    }).join("");
+
+    tbody.querySelectorAll("[data-jump-month]").forEach((tr) => {
+      tr.onclick = () => {
+        viewingMonth = tr.dataset.jumpMonth;
+        document.querySelector('.nav-tab[data-tab="kokpit"]').click();
+        renderAll();
+      };
+    });
+  }
+
   function renderSalaryModule() {
     const s = state.salary || {};
     if (document.activeElement !== $("sal-base")) $("sal-base").value = s.base || 0;
     if (document.activeElement !== $("sal-kur")) $("sal-kur").value = s.kur || 0;
     if (document.activeElement !== $("sal-mesai")) $("sal-mesai").value = s.mesai || 0;
+    if (document.activeElement !== $("sal-mesai-mode")) $("sal-mesai-mode").value = s.mesaiMode || "hours";
     if (document.activeElement !== $("sal-yemek")) $("sal-yemek").value = s.yemek || 0;
     if (document.activeElement !== $("sal-yatan")) $("sal-yatan").value = s.yatan || "";
 
@@ -112,11 +275,11 @@
     const farkCls = calc.fark > 0 ? "text-green" : calc.fark < 0 ? "text-red" : "";
     $("salary-summary").innerHTML = `
       <div class="salary-pill-box">
-        <span>Base × Kur (${FE.formatNum(calc.base)} × ${FE.formatNum(calc.kur, 2)})</span>
+        <span>Base × Kur (€${FE.formatNum(calc.base)} × ${FE.formatNum(calc.kur, 2)})</span>
         <strong class="salary-val">${FE.formatTRY(calc.baseTRY, true)}</strong>
       </div>
       <div class="salary-pill-box">
-        <span>Mesai × Kur + Yemek</span>
+        <span>Mesai (€${FE.formatNum(calc.ekstraEUR, 2)}) + Yemek</span>
         <strong class="salary-val">${FE.formatTRY(calc.mesaiTRY + calc.yemek, true)}</strong>
       </div>
       <div class="salary-pill-box">
@@ -635,6 +798,21 @@
   // -------------------------------------------------------------------------
   // Etkilesimler
   // -------------------------------------------------------------------------
+  $("hdr-month-select").onchange = (e) => {
+    viewingMonth = e.target.value;
+    renderAll();
+  };
+  $("btn-month-prev").onclick = () => {
+    const keys = getAllMonthKeys();
+    const idx = keys.indexOf(viewingMonth);
+    if (idx > 0) { viewingMonth = keys[idx - 1]; renderAll(); }
+  };
+  $("btn-month-next").onclick = () => {
+    const keys = getAllMonthKeys();
+    const idx = keys.indexOf(viewingMonth);
+    if (idx >= 0 && idx < keys.length - 1) { viewingMonth = keys[idx + 1]; renderAll(); }
+  };
+
   $("btn-privacy").onclick = () => {
     const on = document.body.classList.toggle("privacy-mode");
     $("btn-privacy").textContent = on ? "👁️ Göster" : "👁️ Gizle";
@@ -645,6 +823,7 @@
       base: Number($("sal-base").value) || 0,
       kur: Number($("sal-kur").value) || 0,
       mesai: Number($("sal-mesai").value) || 0,
+      mesaiMode: $("sal-mesai-mode").value || "hours",
       yemek: Number($("sal-yemek").value) || 0,
       yatan: Number($("sal-yatan").value) || 0
     });
@@ -653,8 +832,9 @@
     if (showMsg) showToast("Maaş hesabı güncellendi!");
   }
 
-  ["sal-base", "sal-kur", "sal-mesai", "sal-yemek", "sal-yatan"].forEach((id) => {
+  ["sal-base", "sal-kur", "sal-mesai", "sal-mesai-mode", "sal-yemek", "sal-yatan"].forEach((id) => {
     $(id).addEventListener("input", () => applySalaryInputs(false));
+    $(id).addEventListener("change", () => applySalaryInputs(false));
   });
   $("btn-save-salary").onclick = () => applySalaryInputs(true);
 
@@ -773,6 +953,7 @@
       const file = await handle.getFile();
       const text = await file.text();
       state = FE.validateAndMigrateData(JSON.parse(text));
+      viewingMonth = state.activeMonth;
       fileHandle = handle;
       await saveState(true);
       renderAll();
@@ -819,6 +1000,7 @@
     try {
       const parsed = JSON.parse(await file.text());
       state = FE.validateAndMigrateData(parsed);
+      viewingMonth = state.activeMonth;
       await saveState();
       renderAll();
       showToast("JSON dosyası başarıyla yüklendi!");
@@ -870,6 +1052,7 @@
     const nextM = FE.formatMonthLabel(FE.addMonths(state.activeMonth, 1));
     if (!confirm(`${nextM} dönemine geçilsin mi?\n\n• Sabit giderler ve gelir tikleri sıfırlanır\n• Kredilerin kalan taksiti 1 düşer\n• Kesilmemiş KK harcamaları yeni kesilmiş ekstreye taşınır`)) return;
     state = FE.advanceToNextMonth(state);
+    viewingMonth = state.activeMonth;
     await saveState();
     renderAll();
     showToast(`🗓️ ${nextM} dönemine geçildi!`);

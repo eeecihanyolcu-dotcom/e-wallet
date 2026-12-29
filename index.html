@@ -15,7 +15,11 @@
         <div>
           <h1>e-Cüzdan &amp; Nakit Öngörü</h1>
           <div class="brand-sub">
-            <span id="hdr-month" class="pill blue">Aralık 2026</span>
+            <div style="display:inline-flex; align-items:center; gap:4px;">
+              <button id="btn-month-prev" class="btn btn-ghost btn-sm" type="button" title="Önceki Ay">◀</button>
+              <select id="hdr-month-select" style="width:auto; padding:4px 10px; font-size:0.8rem; font-weight:700;"></select>
+              <button id="btn-month-next" class="btn btn-ghost btn-sm" type="button" title="Sonraki Ay">▶</button>
+            </div>
             <span id="hdr-sync" class="pill">● Yerel Kayıt</span>
           </div>
         </div>
@@ -31,40 +35,49 @@
     <!-- SEKMELER -->
     <nav class="nav-tabs" aria-label="Ana Menü">
       <button class="nav-tab active" data-tab="kokpit" type="button">📊 Kokpit &amp; Ödemeler</button>
+      <button class="nav-tab" data-tab="gecmis" type="button">📅 Aylık &amp; Yıllık Geçmiş</button>
       <button class="nav-tab" data-tab="kartlar" type="button">💳 Kredi Kartları</button>
       <button class="nav-tab" data-tab="simulator" type="button">🔮 Ya Alırsam? (Simülatör)</button>
       <button class="nav-tab" data-tab="varliklar" type="button">🏦 Gelir, Kredi &amp; Döviz</button>
       <button class="nav-tab" data-tab="drive" type="button">☁️ Google Drive &amp; Yedek</button>
     </nav>
 
+    <div id="past-month-banner" class="preview-strip hidden" style="margin:0 0 14px; display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;"></div>
+
     <!-- 1. KOKPIT SEKMESI -->
     <section id="tab-kokpit" class="tab-panel">
       <div id="kpi-grid" class="kpi-grid"></div>
 
-      <!-- Doviz Bazli Maas & Beklenen / Yatan / Fark Modulu -->
-      <div class="panel">
+      <!-- Euro Bazli Maas & Beklenen / Yatan / Fark Modulu -->
+      <div id="salary-panel" class="panel">
         <div class="panel-head">
           <div>
-            <h2>💵 Aylık Maaş Hesabı (Base × Kur + Mesai + Yemek → Beklenen vs Yatan)</h2>
-            <p>Değerleri değiştirdiğinde beklenen maaş, yatan farkı ve bütçe öngörün anında güncellenir.</p>
+            <h2>💶 Aylık Euro Bazlı Maaş (Ayın 25'i TCMB EUR Kuru + Mesai + Yemek)</h2>
+            <p>Saatlik mesaide ilk 5 saat ×1,25, 5 saat üstü ×1,50 (base/225) otomatik hesaplanır.</p>
           </div>
           <button id="btn-save-salary" class="btn btn-green btn-sm" type="button">💾 Maaşı Güncelle</button>
         </div>
         <div class="form-grid">
-          <label class="field">Base (Döviz)
-            <input id="sal-base" type="number" step="50" placeholder="3000" />
+          <label class="field">Base (€ Euro)
+            <input id="sal-base" type="number" step="50" placeholder="3603" />
           </label>
-          <label class="field">Kur (₺)
-            <input id="sal-kur" type="number" step="0.01" placeholder="34.25" />
+          <label class="field">Ayın 25'i EUR Kuru (₺)
+            <input id="sal-kur" type="number" step="0.01" placeholder="55.45" />
           </label>
-          <label class="field">Mesai (Döviz)
-            <input id="sal-mesai" type="number" step="1" placeholder="55" />
+          <label class="field">Mesai
+            <input id="sal-mesai" type="number" step="1" placeholder="0" />
+          </label>
+          <label class="field">Mesai Türü
+            <select id="sal-mesai-mode">
+              <option value="hours">Saat (×1,25 / ×1,50)</option>
+              <option value="eur">Doğrudan Euro (€)</option>
+            </select>
           </label>
           <label class="field">Yemek (₺)
-            <input id="sal-yemek" type="number" step="10" placeholder="4114" />
+            <input id="sal-yemek" type="number" step="10" placeholder="7260" />
           </label>
-          <label class="field">Yatan (₺ — boşsa Beklenen alınır)
-            <input id="sal-yatan" type="number" step="10" placeholder="117741" />
+          <label class="field">Yatan (₺ — boşsa Beklenen)
+            <input id="sal-yatan" type="number" step="10" placeholder="209000" />
           </label>
         </div>
         <div id="salary-summary" class="salary-summary-grid"></div>
@@ -135,6 +148,36 @@
             <div style="font-size:0.82rem; font-weight:700; color:var(--muted); margin-bottom:6px;">🎉 Biten Taksit &amp; Rahatlama Takvimi</div>
             <div id="ending-timeline"></div>
           </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 1B. AYLIK & YILLIK GECMIS SEKMESI -->
+    <section id="tab-gecmis" class="tab-panel hidden">
+      <div class="panel">
+        <div class="panel-head">
+          <div>
+            <h2>📅 Yıllık &amp; Aylık Geçmiş Defteri (2021 – 2026)</h2>
+            <p>İstediğin yılı filtrele, herhangi bir aya tıklayarak o ayın tüm kalemlerini Kokpit'te incele.</p>
+          </div>
+          <div id="year-filter-bar" style="display:flex; gap:6px; flex-wrap:wrap;"></div>
+        </div>
+        <div id="yearly-kpi-grid" class="kpi-grid" style="margin-bottom:12px;"></div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Ay</th>
+                <th class="num">Base (€)</th>
+                <th class="num">EUR Kuru</th>
+                <th class="num">Gelir (₺)</th>
+                <th class="num">Toplam Gider (₺)</th>
+                <th class="num">Aylık Net (₺)</th>
+                <th>Durum</th>
+              </tr>
+            </thead>
+            <tbody id="ledger-table-body"></tbody>
+          </table>
         </div>
       </div>
     </section>

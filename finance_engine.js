@@ -61,30 +61,37 @@
   }
 
   /**
-   * Doviz bazli maas hesabi:
-   * beklenen = (base + mesai) * kur + yemek
+   * Euro bazli maas hesabi (ayin 25'i TCMB EUR kuru):
+   * - mesaiMode === "hours": ekstraEUR = ((min(5, mesai)*1.25) + max(0, mesai-5)*1.5) * base / 225
+   * - mesaiMode === "eur"  : ekstraEUR = mesai
+   * beklenen = (base + ekstraEUR) * kur + yemek
    * fark = yatan - beklenen (yatan girilmisse)
-   * activeAmount = yatan > 0 ? yatan : beklenen
    */
   function computeSalary(salary) {
     const s = salary || {};
     const base = Number(s.base) || 0;
     const kur = Number(s.kur) || 0;
     const mesai = Number(s.mesai) || 0;
+    const mesaiMode = s.mesaiMode === "eur" ? "eur" : "hours";
     const yemek = Number(s.yemek) || 0;
     const yatan = Number(s.yatan) || 0;
+
+    const ekstraEUR = mesaiMode === "hours"
+      ? ((Math.min(5, mesai) * 1.25) + (Math.max(0, mesai - 5) * 1.5)) * (base / 225)
+      : mesai;
     const baseTRY = base * kur;
-    const mesaiTRY = mesai * kur;
+    const mesaiTRY = ekstraEUR * kur;
     const beklenen = Math.round((baseTRY + mesaiTRY + yemek) * 100) / 100;
     const hasYatan = yatan > 0;
     const fark = hasYatan ? Math.round((yatan - beklenen) * 100) / 100 : 0;
     const activeAmount = hasYatan ? yatan : beklenen;
-    // Gelecek aylar icin mesaisiz temel ongorusu (base * kur + yemek) veya beklenen
     const recurringForecast = Math.round((baseTRY + yemek) * 100) / 100;
     return {
       base,
       kur,
       mesai,
+      mesaiMode,
+      ekstraEUR: Math.round(ekstraEUR * 100) / 100,
       yemek,
       baseTRY,
       mesaiTRY,
@@ -136,13 +143,14 @@
 
   function createEmptyData() {
     return {
-      schemaVersion: 2,
+      schemaVersion: 3,
       updatedAt: new Date().toISOString(),
       activeMonth: currentMonthKey(),
       salary: {
         base: 0,
-        kur: 34.25,
+        kur: 55.45,
         mesai: 0,
+        mesaiMode: "hours",
         yemek: 0,
         yatan: 0,
         day: 1,
@@ -161,13 +169,14 @@
       },
       rates: {
         USD: 38.5,
-        EUR: 41.5,
+        EUR: 55.45,
         GOLD_GR: 3450
       },
       driveSync: {
         appsScriptUrl: "",
         secretKey: ""
       },
+      monthlyLedger: {},
       monthHistory: []
     };
   }
@@ -177,32 +186,32 @@
     const [y, m] = m0.split("-").map(Number);
     const pad = (n) => String(n).padStart(2, "0");
     return {
-      schemaVersion: 2,
+      schemaVersion: 3,
       updatedAt: new Date().toISOString(),
       activeMonth: m0,
       salary: {
-        base: 3000,
-        kur: 34.25,
-        mesai: 55,
-        yemek: 4114,
-        yatan: 117741,
+        base: 2500,
+        kur: 52.0,
+        mesai: 10,
+        mesaiMode: "hours",
+        yemek: 6000,
+        yatan: 0,
         day: 1,
-        received: true
+        received: false
       },
       incomes: [],
       fixedExpenses: [
-        { id: "fix_kira", name: "Kira", category: "Konut", amount: 20000, day: 15, paid: false },
-        { id: "fix_bakici", name: "Bakıcı", category: "Aile", amount: 10000, day: 30, paid: false }
+        { id: "fix_kira", name: "Kira (Örnek)", category: "Konut", amount: 25000, day: 15, paid: false },
+        { id: "fix_fatura", name: "Faturalar (Örnek)", category: "Fatura", amount: 4500, day: 20, paid: false }
       ],
       loans: [
-        { id: "loan_arac", name: "Araç Kredi", monthlyPayment: 16000, totalInstallments: 24, remainingInstallments: 12, day: 5, paidThisMonth: false },
-        { id: "loan_ak", name: "Ak Kredi", monthlyPayment: 6450, totalInstallments: 12, remainingInstallments: 6, day: 28, paidThisMonth: false }
+        { id: "loan_1", name: "Örnek Kredi", monthlyPayment: 12000, totalInstallments: 12, remainingInstallments: 6, day: 10, paidThisMonth: false }
       ],
       cards: [
-        { id: "card_1", name: "Ana Kredi Kartı", color: "#059669", limit: 120000, cutoffDay: 15, dueDay: 25, billedBalance: 0, billedPaid: true }
+        { id: "card_1", name: "Örnek Kredi Kartı", color: "#059669", limit: 100000, cutoffDay: 15, dueDay: 25, billedBalance: 0, billedPaid: true }
       ],
       cardTransactions: [
-        { id: "tx_1", cardId: "card_1", description: "Örnek Market Harcaması", amount: 4500, installments: 1, date: `${y}-${pad(m)}-10` }
+        { id: "tx_1", cardId: "card_1", description: "Örnek Market", amount: 4500, installments: 1, date: `${y}-${pad(m)}-10` }
       ],
       assets: {
         TRY: 0,
@@ -211,14 +220,15 @@
         GOLD_GR: 0
       },
       rates: {
-        USD: 34.25,
-        EUR: 37.5,
-        GOLD_GR: 3100
+        USD: 38.5,
+        EUR: 52.0,
+        GOLD_GR: 3450
       },
       driveSync: {
         appsScriptUrl: "",
         secretKey: ""
       },
+      monthlyLedger: {},
       monthHistory: []
     };
   }
@@ -227,7 +237,7 @@
     const base = createEmptyData();
     if (!raw || typeof raw !== "object") return base;
     return {
-      schemaVersion: 2,
+      schemaVersion: 3,
       updatedAt: raw.updatedAt || new Date().toISOString(),
       activeMonth: typeof raw.activeMonth === "string" && /^\d{4}-\d{2}$/.test(raw.activeMonth) ? raw.activeMonth : base.activeMonth,
       salary: Object.assign({}, base.salary, raw.salary || {}),
@@ -239,6 +249,7 @@
       assets: Object.assign({}, base.assets, raw.assets || {}),
       rates: Object.assign({}, base.rates, raw.rates || {}),
       driveSync: Object.assign({}, base.driveSync, raw.driveSync || {}),
+      monthlyLedger: raw.monthlyLedger && typeof raw.monthlyLedger === "object" ? raw.monthlyLedger : {},
       monthHistory: Array.isArray(raw.monthHistory) ? raw.monthHistory : []
     };
   }
