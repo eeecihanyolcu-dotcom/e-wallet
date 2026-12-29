@@ -265,7 +265,8 @@ td.num, th.num { text-align: right; }
 body.privacy-mode .kpi-val,
 body.privacy-mode .amount-tag,
 body.privacy-mode .cc-metric strong,
-body.privacy-mode .salary-val {
+body.privacy-mode .salary-val,
+body.privacy-mode .coop-num {
   filter: blur(7px);
   user-select: none;
 }
@@ -292,7 +293,9 @@ body.privacy-mode .salary-val {
   padding: 16px; z-index: 200;
 }
 .modal-card {
-  width: min(94vw, 440px);
+  width: min(94vw, 480px);
+  max-height: 88vh;
+  overflow-y: auto;
   background: var(--card); border: 1px solid var(--border);
   border-radius: 16px; padding: 18px;
   box-shadow: 0 20px 60px rgba(0,0,0,0.65);
@@ -320,3 +323,68 @@ body.privacy-mode .salary-val {
   .bar-in, .bar-out { width: 12px; }
   .kpi-val { font-size: 1.25rem; }
 }
+
+/* Excel Benzeri Kooperatif Tablosu */
+.excel-wrap {
+  overflow: auto;
+  max-height: 68vh;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: #0c1424;
+}
+.excel-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 0.79rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.excel-table th,
+.excel-table td {
+  padding: 6px 8px;
+  border-right: 1px solid rgba(38, 53, 82, 0.75);
+  border-bottom: 1px solid rgba(38, 53, 82, 0.75);
+}
+.excel-table th:last-child,
+.excel-table td:last-child { border-right: none; }
+.excel-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  background: #17253d;
+  color: #cbd5e1;
+  font-weight: 700;
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.25px;
+  border-bottom: 2px solid #334155;
+}
+.excel-table tfoot td {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  background: #17253d;
+  color: #f8fafc;
+  font-weight: 800;
+  border-top: 2px solid var(--primary);
+}
+.excel-table tbody tr:nth-child(even) { background: rgba(255, 255, 255, 0.02); }
+.excel-table tbody tr:hover { background: rgba(56, 189, 248, 0.09); }
+.excel-table tbody tr.row-overdue { background: rgba(239, 68, 68, 0.10); }
+.excel-table tbody tr.row-partial { background: rgba(245, 158, 11, 0.09); }
+.excel-table tbody tr.row-upcoming { background: rgba(56, 189, 248, 0.05); }
+.excel-table tbody tr.row-apsiyon-sep td { border-top: 2px solid var(--amber); }
+.excel-table .col-idx { text-align: center; color: var(--muted); width: 32px; }
+.excel-table .col-act { text-align: center; }
+.excel-badge {
+  display: inline-block;
+  padding: 2px 7px;
+  border-radius: 6px;
+  font-size: 0.71rem;
+  font-weight: 700;
+}
+.excel-badge.paid { background: var(--green-soft); color: #86efac; }
+.excel-badge.overdue { background: var(--red-soft); color: #fca5a5; }
+.excel-badge.partial { background: var(--amber-soft); color: #fde68a; }
+.excel-badge.upcoming { background: rgba(56,189,248,0.14); color: #7dd3fc; }

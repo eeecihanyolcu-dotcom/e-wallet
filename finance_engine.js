@@ -177,7 +177,27 @@
         secretKey: ""
       },
       monthlyLedger: {},
-      monthHistory: []
+      monthHistory: [],
+      cooperative: createEmptyCooperative()
+    };
+  }
+
+  function createEmptyCooperative() {
+    return {
+      projectName: "Kooperatif Ödeme Takibi",
+      unit: "",
+      apsiyonStartDate: "2026-04-01",
+      rateSchedule: [
+        { from: "2026-04-01", dailyRate: 0.02 / 30, monthlyRatePct: 2.0, label: "Nis–Ağu 2026 (%2,00/ay)" },
+        { from: "2026-09-01", dailyRate: 0.00086, monthlyRatePct: 2.58, label: "Eyl 2026+ (%2,58/ay)" }
+      ],
+      currentRates: {
+        EUR: 55.5,
+        USD: 47.5,
+        GOLD_GR: 5200
+      },
+      entries: [],
+      apsiyonPayments: []
     };
   }
 
@@ -230,7 +250,8 @@
       },
       useCardAvgForecast: true,
       monthlyLedger: {},
-      monthHistory: []
+      monthHistory: [],
+      cooperative: createEmptyCooperative()
     };
   }
 
@@ -252,7 +273,22 @@
       driveSync: Object.assign({}, base.driveSync, raw.driveSync || {}),
       useCardAvgForecast: raw.useCardAvgForecast !== false,
       monthlyLedger: raw.monthlyLedger && typeof raw.monthlyLedger === "object" ? raw.monthlyLedger : {},
-      monthHistory: Array.isArray(raw.monthHistory) ? raw.monthHistory : []
+      monthHistory: Array.isArray(raw.monthHistory) ? raw.monthHistory : [],
+      cooperative: mergeCooperative(raw.cooperative)
+    };
+  }
+
+  function mergeCooperative(rawCoop) {
+    const base = createEmptyCooperative();
+    if (!rawCoop || typeof rawCoop !== "object") return base;
+    return {
+      projectName: typeof rawCoop.projectName === "string" ? rawCoop.projectName : base.projectName,
+      unit: typeof rawCoop.unit === "string" ? rawCoop.unit : base.unit,
+      apsiyonStartDate: typeof rawCoop.apsiyonStartDate === "string" ? rawCoop.apsiyonStartDate : base.apsiyonStartDate,
+      rateSchedule: Array.isArray(rawCoop.rateSchedule) && rawCoop.rateSchedule.length ? rawCoop.rateSchedule : base.rateSchedule,
+      currentRates: Object.assign({}, base.currentRates, rawCoop.currentRates || {}),
+      entries: Array.isArray(rawCoop.entries) ? rawCoop.entries : [],
+      apsiyonPayments: Array.isArray(rawCoop.apsiyonPayments) ? rawCoop.apsiyonPayments : []
     };
   }
 
@@ -617,6 +653,263 @@
     return next;
   }
 
+  // -------------------------------------------------------------------------
+  // Kooperatif & Apsiyon Gecikme Tazminati Motoru (Aylik Butceden %100 Izole)
+  // -------------------------------------------------------------------------
+  function parseISODateUTC(iso) {
+    if (!iso || typeof iso !== "string") return null;
+    const m = iso.match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (!m) return null;
+    return Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  }
+
+  function diffDaysISO(startISO, endISO) {
+    const a = parseISODateUTC(startISO);
+    const b = parseISODateUTC(endISO);
+    if (a == null || b == null) return 0;
+    return Math.round((b - a) / 86400000);
+  }
+
+  function getDailyRateForDate(rateSchedule, dateISO, overrideMonthlyPct) {
+    if (overrideMonthlyPct != null && Number(overrideMonthlyPct) > 0) {
+      return (Number(overrideMonthlyPct) / 100) / 30;
+    }
+    const list = (Array.isArray(rateSchedule) ? rateSchedule : [])
+      .slice()
+      .sort((a, b) => String(a.from || "").localeCompare(String(b.from || "")));
+    let chosen = list.length ? Number(list[0].dailyRate) || (0.02 / 30) : (0.02 / 30);
+    for (let i = 0; i < list.length; i++) {
+      if (!list[i].from || String(dateISO || "") >= String(list[i].from)) {
+        chosen = Number(list[i].dailyRate) || chosen;
+      }
+    }
+    return chosen;
+  }
+
+  /**
+   * Apsiyon FIFO + Oransal Gecikme Tazminati Motoru:
+   * - Odemeler en eski Apsiyon borcundan (FIFO) kapatilir.
+   * - Gecikmeli borca yapilan kismi odeme oransal bolunur:
+   *     gun = (odemeTarihi - tazminatBaslangicTarihi) + 1  (her iki gun dahil)
+   *     kapananAnapara = odeme / (1 + gun * gunlukOran)
+   *     kapananTazminat = odeme - kapananAnapara
+   * - Kalan anapara tazminatBaslangicTarihi'nden asOfISO'ya kadar basit gunluk faiz isler.
+   */
+  function computeCooperative(coopRaw, asOfISO, simOptions) {
+    const coop = mergeCooperative(coopRaw);
+    const refDate = (asOfISO && /^\d{4}-\d{2}-\d{2}$/.test(asOfISO)) ? asOfISO : todayISO();
+    const sim = simOptions || {};
+    const overrideMonthlyPct = sim.overrideMonthlyPct ? Number(sim.overrideMonthlyPct) : null;
+    const curRates = coop.currentRates || { EUR: 55.5, USD: 47.5, GOLD_GR: 5200 };
+
+    const apsDebtStates = [];
+    const apsStateByEntryId = {};
+    (coop.entries || []).forEach((en, idx) => {
+      if (en.apsiyonDebt && Number(en.scheduledTL) > 0) {
+        const st = {
+          entryId: en.id,
+          idx,
+          label: en.label || en.type || "",
+          amount: Number(en.scheduledTL) || 0,
+          remPrin: Number(en.scheduledTL) || 0,
+          dueDate: en.dueDate || "",
+          tazStart: en.tazminatStartDate || "",
+          dailyRate: getDailyRateForDate(coop.rateSchedule, en.tazminatStartDate || en.dueDate, overrideMonthlyPct),
+          tazPaid: 0,
+          tazAccruedUnpaid: 0,
+          tazTotal: 0,
+          paidPrin: 0,
+          recordedTazminatTL: Number(en.recordedTazminatTL) || 0
+        };
+        apsDebtStates.push(st);
+        apsStateByEntryId[en.id] = st;
+      }
+    });
+
+    const allApsPays = (coop.apsiyonPayments || []).map((p) => ({
+      date: p.date,
+      amountTL: Number(p.amountTL) || 0,
+      note: p.note || "",
+      isSim: false
+    }));
+    if (sim.extraPaymentTL && Number(sim.extraPaymentTL) > 0 && sim.extraPaymentDate) {
+      allApsPays.push({
+        date: sim.extraPaymentDate,
+        amountTL: Number(sim.extraPaymentTL),
+        note: "Simülasyon Ödemesi",
+        isSim: true
+      });
+    }
+    allApsPays.sort((a, b) => String(a.date || "").localeCompare(String(b.date || "")));
+
+    let apsiyonPaidTotalTL = 0;
+    allApsPays.forEach((pay) => {
+      if (pay.date && pay.date > refDate) return;
+      let left = Number(pay.amountTL) || 0;
+      if (left <= 0) return;
+      apsiyonPaidTotalTL += left;
+      for (let i = 0; i < apsDebtStates.length && left > 0.005; i++) {
+        const d = apsDebtStates[i];
+        if (d.remPrin <= 0.005) continue;
+        let factor = 0;
+        if (d.tazStart && pay.date >= d.tazStart) {
+          const days = diffDaysISO(d.tazStart, pay.date) + 1;
+          if (days > 0) factor = days * d.dailyRate;
+        }
+        const maxNeeded = d.remPrin * (1 + factor);
+        if (left >= maxNeeded - 0.005) {
+          const prinPay = d.remPrin;
+          const tazPay = prinPay * factor;
+          d.paidPrin += prinPay;
+          d.tazPaid += tazPay;
+          d.remPrin = 0;
+          left -= (prinPay + tazPay);
+        } else {
+          const prinPay = left / (1 + factor);
+          const tazPay = left - prinPay;
+          d.paidPrin += prinPay;
+          d.tazPaid += tazPay;
+          d.remPrin -= prinPay;
+          left = 0;
+        }
+      }
+    });
+
+    let totalCalcTazminatTL = 0;
+    let totalRecordedTazminatTL = 0;
+    let apsiyonDebtTotalTL = 0;
+    let apsiyonRemPrinTotalTL = 0;
+    let dailyAccruingTL = 0;
+
+    apsDebtStates.forEach((d) => {
+      apsiyonDebtTotalTL += d.amount;
+      totalRecordedTazminatTL += d.recordedTazminatTL;
+      if (d.remPrin > 0.005) {
+        apsiyonRemPrinTotalTL += d.remPrin;
+        if (d.tazStart && refDate >= d.tazStart) {
+          const days = diffDaysISO(d.tazStart, refDate) + 1;
+          if (days > 0) {
+            d.tazAccruedUnpaid = d.remPrin * days * d.dailyRate;
+            dailyAccruingTL += d.remPrin * d.dailyRate;
+          }
+        }
+      }
+      d.tazTotal = Math.round((d.tazPaid + d.tazAccruedUnpaid) * 100) / 100;
+      totalCalcTazminatTL += d.tazTotal;
+    });
+    totalCalcTazminatTL = Math.round(totalCalcTazminatTL * 100) / 100;
+    totalRecordedTazminatTL = Math.round(totalRecordedTazminatTL * 100) / 100;
+
+    let totalScheduledTL = 0;
+    let totalPaidTL = 0;
+    let totalRemainingTL = 0;
+    let totalPaidEUR = 0;
+    let totalPaidUSD = 0;
+    let totalPaidGOLD = 0;
+
+    const rows = (coop.entries || []).map((en) => {
+      const sched = Number(en.scheduledTL) || 0;
+      const pays = Array.isArray(en.payments) ? en.payments : [];
+      let paidTL = 0;
+      let paidEUR = 0;
+      let paidUSD = 0;
+      let paidGOLD = 0;
+
+      pays.forEach((p) => {
+        const amt = Number(p.amountTL) || 0;
+        if (amt <= 0) return;
+        const eurR = Number(p.eurRate) || Number(curRates.EUR) || 1;
+        const usdR = Number(p.usdRate) || Number(curRates.USD) || 1;
+        const goldR = Number(p.goldRate) || Number(curRates.GOLD_GR) || 1;
+        paidTL += amt;
+        paidEUR += amt / eurR;
+        paidUSD += amt / usdR;
+        paidGOLD += amt / goldR;
+      });
+
+      const remTL = Math.max(0, Math.round((sched - paidTL) * 100) / 100);
+      const remEUR = curRates.EUR > 0 ? remTL / curRates.EUR : 0;
+      const remUSD = curRates.USD > 0 ? remTL / curRates.USD : 0;
+      const remGOLD = curRates.GOLD_GR > 0 ? remTL / curRates.GOLD_GR : 0;
+
+      const aps = apsStateByEntryId[en.id] || null;
+      const calcTaz = aps ? aps.tazTotal : 0;
+      const recTaz = Number(en.recordedTazminatTL) || 0;
+      const apsRemPrin = aps ? Math.round(aps.remPrin * 100) / 100 : remTL;
+      const rowDailyInt = (aps && aps.remPrin > 0.005 && aps.tazStart && refDate >= aps.tazStart)
+        ? (aps.remPrin * aps.dailyRate)
+        : 0;
+
+      let status = "upcoming";
+      if (sched > 0 && remTL <= 1 && (!aps || aps.remPrin <= 1)) {
+        status = "paid";
+      } else if (en.tazminatStartDate && refDate >= en.tazminatStartDate && (remTL > 1 || (aps && aps.remPrin > 1))) {
+        status = "overdue";
+      } else if (paidTL > 0 && remTL > 1) {
+        status = "partial";
+      } else if (en.dueDate && en.dueDate <= refDate && remTL > 1) {
+        status = "overdue";
+      }
+
+      totalScheduledTL += sched;
+      totalPaidTL += paidTL;
+      totalRemainingTL += remTL;
+      totalPaidEUR += paidEUR;
+      totalPaidUSD += paidUSD;
+      totalPaidGOLD += paidGOLD;
+
+      return {
+        entry: en,
+        scheduledTL: sched,
+        paidTL,
+        remainingTL: remTL,
+        paidEUR,
+        paidUSD,
+        paidGOLD,
+        remEUR,
+        remUSD,
+        remGOLD,
+        avgEurRate: paidEUR > 0 ? paidTL / paidEUR : (pays[0] ? Number(pays[0].eurRate) || 0 : 0),
+        avgUsdRate: paidUSD > 0 ? paidTL / paidUSD : (pays[0] ? Number(pays[0].usdRate) || 0 : 0),
+        avgGoldRate: paidGOLD > 0 ? paidTL / paidGOLD : (pays[0] ? Number(pays[0].goldRate) || 0 : 0),
+        calcTazminatTL: calcTaz,
+        recordedTazminatTL: recTaz,
+        apsiyonRemPrinTL: apsRemPrin,
+        dailyInterestTL: rowDailyInt,
+        monthlyRatePct: aps ? Math.round(aps.dailyRate * 30 * 10000) / 100 : 0,
+        status
+      };
+    });
+
+    const totalRemainingWithTazTL = Math.round((totalRemainingTL + totalCalcTazminatTL) * 100) / 100;
+    const apsiyonBalanceTL = Math.round((apsiyonDebtTotalTL + totalCalcTazminatTL - apsiyonPaidTotalTL) * 100) / 100;
+
+    return {
+      asOfISO: refDate,
+      rows,
+      apsiyonAudit: apsDebtStates,
+      totals: {
+        totalScheduledTL: Math.round(totalScheduledTL * 100) / 100,
+        totalPaidTL: Math.round(totalPaidTL * 100) / 100,
+        totalRemainingTL: Math.round(totalRemainingTL * 100) / 100,
+        totalCalcTazminatTL,
+        totalRecordedTazminatTL,
+        totalRemainingWithTazTL,
+        totalPaidEUR,
+        totalPaidUSD,
+        totalPaidGOLD,
+        totalRemainingEUR: curRates.EUR > 0 ? totalRemainingWithTazTL / curRates.EUR : 0,
+        totalRemainingUSD: curRates.USD > 0 ? totalRemainingWithTazTL / curRates.USD : 0,
+        totalRemainingGOLD: curRates.GOLD_GR > 0 ? totalRemainingWithTazTL / curRates.GOLD_GR : 0,
+        apsiyonDebtTotalTL: Math.round(apsiyonDebtTotalTL * 100) / 100,
+        apsiyonPaidTotalTL: Math.round(apsiyonPaidTotalTL * 100) / 100,
+        apsiyonRemPrinTotalTL: Math.round(apsiyonRemPrinTotalTL * 100) / 100,
+        apsiyonBalanceTL,
+        dailyAccruingTL: Math.round(dailyAccruingTL * 100) / 100
+      }
+    };
+  }
+
   global.FinanceEngine = {
     uid,
     todayISO,
@@ -631,11 +924,13 @@
     firstStatementMonth,
     daysUntilCutoff,
     createEmptyData,
+    createEmptyCooperative,
     createSampleData,
     validateAndMigrateData,
     computeCardRollingAverages,
     computeForecast,
     computeNetWorth,
+    computeCooperative,
     advanceToNextMonth
   };
 })(typeof window !== "undefined" ? window : globalThis);

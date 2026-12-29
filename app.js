@@ -11,6 +11,8 @@
   let state = loadLocalState();
   let viewingMonth = state.activeMonth;
   let selectedHistoryYear = "ALL";
+  let coopFilter = "ALL";
+  let coopAsOf = FE.todayISO();
   let fileHandle = null;
 
   const $ = (id) => document.getElementById(id);
@@ -135,6 +137,7 @@
     renderForecastChart(fc);
     renderHistoryTab();
     renderManageTab(fc, nw);
+    renderCooperativeTab();
     renderDriveFields();
     renderHistory();
   }
@@ -1027,6 +1030,379 @@
     renderAll();
     showToast("Örnek veriler yüklendi!");
   };
+
+  // -------------------------------------------------------------------------
+  // Kooperatif Ozel Sekmesi (Aylik Butceden %100 Izole)
+  // -------------------------------------------------------------------------
+  function formatDateTR(iso) {
+    if (!iso || typeof iso !== "string") return "—";
+    const m = iso.match(/^(\d{4})-(\d{2})-(\d{2})/);
+    return m ? `${m[3]}.${m[2]}.${m[1]}` : iso;
+  }
+
+  function renderCooperativeTab() {
+    if (!$("coop-table-body")) return;
+    if (!state.cooperative) state.cooperative = FE.createEmptyCooperative();
+    const coop = state.cooperative;
+
+    if ($("coop-asof") && !$("coop-asof").value) $("coop-asof").value = coopAsOf;
+    const asOf = ($("coop-asof") && $("coop-asof").value) || coopAsOf || FE.todayISO();
+    coopAsOf = asOf;
+
+    const simAmt = Number($("coop-sim-amt") && $("coop-sim-amt").value) || 0;
+    const simDate = ($("coop-sim-date") && $("coop-sim-date").value) || asOf;
+    const simRate = Number($("coop-sim-rate") && $("coop-sim-rate").value) || 0;
+
+    const res = FE.computeCooperative(coop, asOf, {
+      extraPaymentTL: simAmt > 0 ? simAmt : 0,
+      extraPaymentDate: simDate,
+      overrideMonthlyPct: simRate > 0 ? simRate : null
+    });
+    const t = res.totals;
+
+    // Baslik
+    const titleEl = $("coop-title");
+    if (titleEl) {
+      const unitTxt = coop.unit ? ` · ${coop.unit}` : "";
+      titleEl.textContent = `🏗️ ${coop.projectName || "Kooperatif Ödeme Tablosu"}${unitTxt} (Bütçeden Bağımsız)`;
+    }
+
+    // Kurlar inputlari (sadece odakli degilse guncelle)
+    const curR = coop.currentRates || { EUR: 55.5, USD: 47.5, GOLD_GR: 5200 };
+    if (document.activeElement !== $("coop-rt-eur")) $("coop-rt-eur").value = curR.EUR;
+    if (document.activeElement !== $("coop-rt-usd")) $("coop-rt-usd").value = curR.USD;
+    if (document.activeElement !== $("coop-rt-gold")) $("coop-rt-gold").value = curR.GOLD_GR;
+
+    // 1) KPI Kartlari
+    const pctPaid = t.totalScheduledTL > 0 ? Math.round((t.totalPaidTL / t.totalScheduledTL) * 1000) / 10 : 0;
+    $("coop-kpi-grid").innerHTML = `
+      <div class="kpi-card">
+        <div class="kpi-label">Toplam Ödenen / Planlanan</div>
+        <div class="kpi-val text-green">${FE.formatTRY(t.totalPaidTL)}</div>
+        <div class="kpi-sub">Toplam: ${FE.formatTRY(t.totalScheduledTL)} (%${FE.formatNum(pctPaid, 1)} tamamlandı)</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Ödenen Döviz &amp; Altın Karşılığı</div>
+        <div class="kpi-val text-blue">€${FE.formatNum(t.totalPaidEUR, 0)}</div>
+        <div class="kpi-sub">$${FE.formatNum(t.totalPaidUSD, 0)} · 🪙 ${FE.formatNum(t.totalPaidGOLD, 1)} gr Altın</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Kalan Anapara (Tüm Plan)</div>
+        <div class="kpi-val text-amber">${FE.formatTRY(t.totalRemainingTL)}</div>
+        <div class="kpi-sub">Güncel kurla: €${FE.formatNum(t.totalRemainingEUR, 0)} · 🪙 ${FE.formatNum(t.totalRemainingGOLD, 1)} gr</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Apsiyon Gecikme Tazminatı</div>
+        <div class="kpi-val text-red">${FE.formatTRY(t.totalCalcTazminatTL, true)}</div>
+        <div class="kpi-sub">${t.dailyAccruingTL > 0 ? `⚠️ Günlük +${FE.formatTRY(t.dailyAccruingTL, true)} işliyor` : "Aktif günlük faiz yok ✅"}</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Apsiyon Toplam Bakiye (${formatDateTR(asOf)})</div>
+        <div class="kpi-val ${t.apsiyonBalanceTL > 0 ? "text-red" : "text-green"}">${FE.formatTRY(t.apsiyonBalanceTL, true)}</div>
+        <div class="kpi-sub">Apsiyon Borç: ${FE.formatTRY(t.apsiyonDebtTotalTL)} · Ödenen: ${FE.formatTRY(t.apsiyonPaidTotalTL)}</div>
+      </div>
+    `;
+
+    // 2) Faiz Analiz & Dogrulama Seridi
+    const auditRows = res.apsiyonAudit.filter((d) => d.tazTotal > 0 || d.recordedTazminatTL > 0);
+    const diffPdf = Math.round((t.totalCalcTazminatTL - t.totalRecordedTazminatTL) * 100) / 100;
+    const isPdfDate = asOf === "2026-12-24" && simAmt <= 0 && simRate <= 0;
+    $("coop-interest-audit").innerHTML = `
+      <div><strong>Hesap Tarihi:</strong> ${formatDateTR(asOf)} ${simAmt > 0 ? `· <span class="text-green">Simülasyon: +${FE.formatTRY(simAmt)} (${formatDateTR(simDate)})</span>` : ""}</div>
+      <div style="margin-top:4px;">
+        <strong>Hesaplanan Toplam Tazminat:</strong> <span class="text-red coop-num">${FE.formatTRY(t.totalCalcTazminatTL, true)}</span>
+        ${t.totalRecordedTazminatTL > 0 ? ` · <strong>24.12.2026 PDF Ekstre:</strong> <span class="coop-num">${FE.formatTRY(t.totalRecordedTazminatTL, true)}</span>` : ""}
+        ${isPdfDate ? ` · <span class="${Math.abs(diffPdf) < 0.05 ? "text-green" : "text-amber"}"><strong>${Math.abs(diffPdf) < 0.05 ? "✅ %100 Birebir Eşleşti (0,00 ₺ fark)" : `Fark: ${FE.formatTRY(diffPdf, true)}`}</strong></span>` : ""}
+      </div>
+      ${auditRows.length ? `<div style="margin-top:6px; font-size:0.78rem; color:#cbd5e1;">` + auditRows.map((d) =>
+        `• <strong>${escapeHtml(d.label)}</strong>: ${FE.formatTRY(d.tazTotal, true)} ${d.remPrin > 1 ? `(Kalan anapara: ${FE.formatTRY(d.remPrin, true)})` : "(Kapandı)"}`
+      ).join("<br/>") + `</div>` : ""}
+    `;
+
+    // 3) Doviz & Altin Ozet Seridi
+    const grandTL = t.totalPaidTL + t.totalRemainingWithTazTL;
+    const grandEUR = t.totalPaidEUR + t.totalRemainingEUR;
+    const grandUSD = t.totalPaidUSD + t.totalRemainingUSD;
+    const grandGOLD = t.totalPaidGOLD + t.totalRemainingGOLD;
+    $("coop-fx-summary").innerHTML = `
+      <div><strong>Ödenen Toplam Maliyet:</strong> <span class="coop-num">€${FE.formatNum(t.totalPaidEUR, 1)} · $${FE.formatNum(t.totalPaidUSD, 1)} · 🪙 ${FE.formatNum(t.totalPaidGOLD, 1)} gr Altın</span></div>
+      <div style="margin-top:4px;"><strong>Kalan (Tazminat Dahil):</strong> <span class="coop-num">${FE.formatTRY(t.totalRemainingWithTazTL)} → €${FE.formatNum(t.totalRemainingEUR, 1)} · $${FE.formatNum(t.totalRemainingUSD, 1)} · 🪙 ${FE.formatNum(t.totalRemainingGOLD, 1)} gr</span></div>
+      <div style="margin-top:4px;"><strong>Proje Genel Toplam:</strong> <span class="text-blue coop-num">${FE.formatTRY(grandTL)} · €${FE.formatNum(grandEUR, 0)} · $${FE.formatNum(grandUSD, 0)} · 🪙 ${FE.formatNum(grandGOLD, 1)} gr</span></div>
+    `;
+
+    // 4) Filtre Cubugu
+    const filters = [
+      { id: "ALL", label: `Tümü (${res.rows.length})` },
+      { id: "APSIYON", label: "Apsiyon (2026–2027)" },
+      { id: "PRE", label: "2022–2025 Geçmiş" },
+      { id: "UNPAID", label: "Kalan / Ödenmemiş" },
+      { id: "INTEREST", label: "Faiz İşleyenler" }
+    ];
+    $("coop-filter-bar").innerHTML = filters.map((f) => `
+      <button type="button" class="btn btn-sm ${coopFilter === f.id ? "btn-primary" : "btn-ghost"}" data-coop-filter="${f.id}">${f.label}</button>
+    `).join("");
+    $("coop-filter-bar").querySelectorAll("[data-coop-filter]").forEach((btn) => {
+      btn.onclick = () => { coopFilter = btn.dataset.coopFilter; renderCooperativeTab(); };
+    });
+
+    // 5) Excel Tablosu
+    const filtered = res.rows.filter((r) => {
+      if (coopFilter === "APSIYON") return Boolean(r.entry.apsiyonDebt);
+      if (coopFilter === "PRE") return !r.entry.apsiyonDebt;
+      if (coopFilter === "UNPAID") return r.remainingTL > 1 || r.apsiyonRemPrinTL > 1;
+      if (coopFilter === "INTEREST") return r.calcTazminatTL > 0 || r.recordedTazminatTL > 0;
+      return true;
+    });
+
+    let fSched = 0, fPaid = 0, fEur = 0, fUsd = 0, fGold = 0, fRem = 0, fTaz = 0;
+    let apsSepShown = false;
+
+    const tbody = $("coop-table-body");
+    tbody.innerHTML = filtered.length ? filtered.map((r, i) => {
+      const en = r.entry;
+      fSched += r.scheduledTL;
+      fPaid += r.paidTL;
+      fEur += r.paidEUR;
+      fUsd += r.paidUSD;
+      fGold += r.paidGOLD;
+      fRem += r.remainingTL;
+      fTaz += r.calcTazminatTL;
+
+      const showSep = !apsSepShown && en.apsiyonDebt && coopFilter === "ALL";
+      if (showSep) apsSepShown = true;
+
+      const rowCls = [
+        r.status === "overdue" ? "row-overdue" : (r.status === "partial" ? "row-partial" : (r.status === "upcoming" ? "row-upcoming" : "")),
+        showSep ? "row-apsiyon-sep" : ""
+      ].filter(Boolean).join(" ");
+
+      const payDates = (en.payments || []).map((p) => formatDateTR(p.date)).filter((x) => x !== "—").join(" + ") || "—";
+      const badgeMap = {
+        paid: `<span class="excel-badge paid">✅ Ödendi</span>`,
+        overdue: `<span class="excel-badge overdue">⚠️ Gecikmeli</span>`,
+        partial: `<span class="excel-badge partial">◐ Kısmi</span>`,
+        upcoming: `<span class="excel-badge upcoming">🗓️ Gelecek</span>`
+      };
+      const tazTitle = r.dailyInterestTL > 0
+        ? `Günlük +${FE.formatTRY(r.dailyInterestTL, true)} (%${FE.formatNum(r.monthlyRatePct, 2)}/ay)`
+        : (r.recordedTazminatTL > 0 ? `PDF Ekstre: ${FE.formatTRY(r.recordedTazminatTL, true)}` : "");
+
+      return `
+        <tr class="${rowCls}">
+          <td class="col-idx">${i + 1}</td>
+          <td><strong>${escapeHtml(en.period || "")}</strong> <span style="color:var(--muted); font-size:0.72rem;">${en.dueDate ? formatDateTR(en.dueDate) : ""}</span></td>
+          <td title="${escapeHtml(en.notes || "")}">${en.apsiyonDebt ? "⚡ " : ""}${escapeHtml(en.label || en.type || "")}</td>
+          <td class="num coop-num">${FE.formatNum(r.scheduledTL, 0)}</td>
+          <td style="color:var(--muted);">${escapeHtml(payDates)}</td>
+          <td class="num coop-num ${r.paidTL > 0 ? "text-green" : ""}">${r.paidTL > 0 ? FE.formatNum(r.paidTL, 0) : "—"}</td>
+          <td class="num">${r.avgEurRate > 0 ? FE.formatNum(r.avgEurRate, 2) : "—"}</td>
+          <td class="num coop-num">${r.paidEUR > 0 ? FE.formatNum(r.paidEUR, 1) : "—"}</td>
+          <td class="num coop-num">${r.paidUSD > 0 ? FE.formatNum(r.paidUSD, 1) : "—"}</td>
+          <td class="num coop-num">${r.paidGOLD > 0 ? FE.formatNum(r.paidGOLD, 2) : "—"}</td>
+          <td class="num coop-num ${r.remainingTL > 0 ? "text-amber" : ""}">${r.remainingTL > 0 ? FE.formatNum(r.remainingTL, 0) : "0"}</td>
+          <td class="num coop-num ${r.calcTazminatTL > 0 ? "text-red" : ""}" title="${escapeHtml(tazTitle)}">${r.calcTazminatTL > 0 ? FE.formatNum(r.calcTazminatTL, 2) : "—"}</td>
+          <td>${badgeMap[r.status] || ""}</td>
+          <td class="col-act">
+            <button type="button" class="btn btn-ghost btn-sm" style="padding:3px 7px;" data-edit-coop="${escapeHtml(en.id)}" title="Satırı Düzenle">✏️</button>
+          </td>
+        </tr>
+      `;
+    }).join("") : `<tr><td colspan="14" style="text-align:center; color:var(--muted); padding:16px;">Bu filtrede kayıt yok.</td></tr>`;
+
+    $("coop-table-foot").innerHTML = `
+      <tr>
+        <td colspan="3">TOPLAM (${filtered.length} satır)</td>
+        <td class="num coop-num">${FE.formatNum(fSched, 0)} ₺</td>
+        <td>—</td>
+        <td class="num coop-num text-green">${FE.formatNum(fPaid, 0)} ₺</td>
+        <td class="num">${fEur > 0 ? FE.formatNum(fPaid / fEur, 2) : "—"}</td>
+        <td class="num coop-num">€${FE.formatNum(fEur, 1)}</td>
+        <td class="num coop-num">$${FE.formatNum(fUsd, 1)}</td>
+        <td class="num coop-num">${FE.formatNum(fGold, 2)} gr</td>
+        <td class="num coop-num text-amber">${FE.formatNum(fRem, 0)} ₺</td>
+        <td class="num coop-num text-red">${FE.formatNum(fTaz, 2)} ₺</td>
+        <td colspan="2"></td>
+      </tr>
+    `;
+
+    tbody.querySelectorAll("[data-edit-coop]").forEach((btn) => {
+      btn.onclick = () => openCoopEntryModal(btn.dataset.editCoop);
+    });
+
+    // 6) Apsiyon Banka Tahsilat Listesi
+    const apsPays = (coop.apsiyonPayments || []).slice().sort((a, b) => String(b.date || "").localeCompare(String(a.date || "")));
+    const apsBox = $("coop-aps-payments");
+    apsBox.innerHTML = apsPays.length ? apsPays.map((p) => `
+      <div class="check-item done">
+        <div class="check-left">
+          <span class="pill blue">${formatDateTR(p.date)}</span>
+          <div>
+            <div class="check-title">${escapeHtml(p.note || "Apsiyon Tahsilatı")}</div>
+            <div class="check-meta">${p.eurRate ? `EUR: ${FE.formatNum(p.eurRate, 2)} ₺` : ""}${p.usdRate ? ` · USD: ${FE.formatNum(p.usdRate, 2)} ₺` : ""}${p.goldRate ? ` · Altın: ${FE.formatNum(p.goldRate, 0)} ₺` : ""}</div>
+          </div>
+        </div>
+        <div class="check-right">
+          <strong class="amount-tag text-green">${FE.formatTRY(p.amountTL)}</strong>
+          <button type="button" class="btn btn-danger btn-sm" data-del-apspay="${escapeHtml(p.id)}" title="Sil">✕</button>
+        </div>
+      </div>
+    `).join("") : `<div style="color:var(--muted); font-size:0.84rem;">Henüz Apsiyon banka tahsilatı girilmedi.</div>`;
+
+    apsBox.querySelectorAll("[data-del-apspay]").forEach((btn) => {
+      btn.onclick = async () => {
+        if (!confirm("Bu Apsiyon banka tahsilatı silinsin mi?")) return;
+        coop.apsiyonPayments = (coop.apsiyonPayments || []).filter((x) => x.id !== btn.dataset.delApspay);
+        await saveState();
+        renderCooperativeTab();
+        showToast("Tahsilat silindi.");
+      };
+    });
+  }
+
+  function openCoopEntryModal(entryId) {
+    const coop = state.cooperative || (state.cooperative = FE.createEmptyCooperative());
+    const en = (coop.entries || []).find((x) => x.id === entryId);
+    if (!en) return;
+    const p1 = (en.payments && en.payments[0]) || { date: en.dueDate || FE.todayISO(), amountTL: 0, eurRate: coop.currentRates.EUR, usdRate: coop.currentRates.USD, goldRate: coop.currentRates.GOLD_GR };
+    const p2 = (en.payments && en.payments[1]) || { date: "", amountTL: 0, eurRate: coop.currentRates.EUR, usdRate: coop.currentRates.USD, goldRate: coop.currentRates.GOLD_GR };
+
+    openEditModal(`Kooperatif Satırını Düzenle (${en.period || ""})`, [
+      { key: "label", label: "Açıklama / Tür", type: "text", value: en.label || en.type || "" },
+      { key: "dueDate", label: "Son Ödeme Tarihi (YYYY-AA-GG)", type: "date", value: en.dueDate || "" },
+      { key: "scheduledTL", label: "Planlanan Borç (₺)", type: "number", step: "0.01", value: en.scheduledTL || 0 },
+      { key: "p1Date", label: "1. Ödeme Tarihi", type: "date", value: p1.date || "" },
+      { key: "p1Amt", label: "1. Ödenen Tutar (₺)", type: "number", step: "0.01", value: p1.amountTL || 0 },
+      { key: "p1Eur", label: "1. Ödeme EUR Kuru (₺)", type: "number", step: "0.01", value: p1.eurRate || coop.currentRates.EUR },
+      { key: "p1Usd", label: "1. Ödeme USD Kuru (₺)", type: "number", step: "0.01", value: p1.usdRate || coop.currentRates.USD },
+      { key: "p1Gold", label: "1. Ödeme Gr Altın (₺)", type: "number", step: "1", value: p1.goldRate || coop.currentRates.GOLD_GR },
+      { key: "p2Amt", label: "2. Parçalı Ödeme Tutarı (₺ — yoksa 0)", type: "number", step: "0.01", value: p2.amountTL || 0 },
+      { key: "p2Date", label: "2. Parçalı Ödeme Tarihi", type: "date", value: p2.date || "" },
+      { key: "p2Eur", label: "2. Ödeme EUR Kuru (₺)", type: "number", step: "0.01", value: p2.eurRate || coop.currentRates.EUR },
+      { key: "tazStart", label: "Apsiyon Tazminat Başl. Tarihi (isteğe bağlı)", type: "date", value: en.tazminatStartDate || "" }
+    ], async (v) => {
+      en.label = String(v.label || en.label).trim();
+      en.dueDate = v.dueDate || en.dueDate;
+      en.scheduledTL = Number(v.scheduledTL) || 0;
+      en.tazminatStartDate = v.tazStart || "";
+      const newPays = [];
+      if (Number(v.p1Amt) > 0) {
+        newPays.push({
+          date: v.p1Date || en.dueDate || FE.todayISO(),
+          amountTL: Number(v.p1Amt),
+          eurRate: Number(v.p1Eur) || coop.currentRates.EUR,
+          usdRate: Number(v.p1Usd) || coop.currentRates.USD,
+          goldRate: Number(v.p1Gold) || coop.currentRates.GOLD_GR
+        });
+      }
+      if (Number(v.p2Amt) > 0) {
+        newPays.push({
+          date: v.p2Date || v.p1Date || FE.todayISO(),
+          amountTL: Number(v.p2Amt),
+          eurRate: Number(v.p2Eur) || coop.currentRates.EUR,
+          usdRate: Number(v.p1Usd) || coop.currentRates.USD,
+          goldRate: Number(v.p1Gold) || coop.currentRates.GOLD_GR
+        });
+      }
+      en.payments = newPays;
+      await saveState();
+      renderCooperativeTab();
+      showToast("Kooperatif satırı güncellendi!");
+    });
+  }
+
+  ["coop-asof", "coop-sim-amt", "coop-sim-date", "coop-sim-rate"].forEach((id) => {
+    const el = $(id);
+    if (el) {
+      el.addEventListener("input", renderCooperativeTab);
+      el.addEventListener("change", renderCooperativeTab);
+    }
+  });
+
+  if ($("btn-coop-asof-pdf")) {
+    $("btn-coop-asof-pdf").onclick = () => {
+      $("coop-asof").value = "2026-12-24";
+      $("coop-sim-amt").value = "";
+      $("coop-sim-rate").value = "";
+      renderCooperativeTab();
+    };
+  }
+  if ($("btn-coop-asof-today")) {
+    $("btn-coop-asof-today").onclick = () => {
+      $("coop-asof").value = FE.todayISO();
+      renderCooperativeTab();
+    };
+  }
+  if ($("btn-coop-save-rates")) {
+    $("btn-coop-save-rates").onclick = async () => {
+      if (!state.cooperative) state.cooperative = FE.createEmptyCooperative();
+      state.cooperative.currentRates = {
+        EUR: Number($("coop-rt-eur").value) || 55.5,
+        USD: Number($("coop-rt-usd").value) || 47.5,
+        GOLD_GR: Number($("coop-rt-gold").value) || 5200
+      };
+      await saveState();
+      renderCooperativeTab();
+      showToast("Kooperatif güncel kurları kaydedildi!");
+    };
+  }
+  if ($("btn-coop-add-row")) {
+    $("btn-coop-add-row").onclick = () => {
+      const coop = state.cooperative || (state.cooperative = FE.createEmptyCooperative());
+      openEditModal("Yeni Kooperatif Taksiti / Borç Ekle", [
+        { key: "period", label: "Dönem (YYYY-AA)", type: "text", value: FE.currentMonthKey() },
+        { key: "label", label: "Açıklama (Örn: Haziran 2027 Aidatı)", type: "text", value: "" },
+        { key: "dueDate", label: "Son Ödeme Tarihi", type: "date", value: FE.todayISO() },
+        { key: "tazStart", label: "Tazminat Başlangıç Tarihi", type: "date", value: "" },
+        { key: "scheduledTL", label: "Borç Tutarı (₺)", type: "number", step: "0.01", value: 72000 }
+      ], async (v) => {
+        if (!v.label || Number(v.scheduledTL) <= 0) return;
+        coop.entries.push({
+          id: FE.uid("coop"),
+          period: String(v.period || FE.currentMonthKey()).trim(),
+          dueDate: v.dueDate || FE.todayISO(),
+          tazminatStartDate: v.tazStart || "",
+          type: "aylık taksit",
+          label: String(v.label).trim(),
+          scheduledTL: Number(v.scheduledTL),
+          payments: [],
+          apsiyonDebt: true,
+          recordedTazminatTL: 0,
+          notes: ""
+        });
+        await saveState();
+        renderCooperativeTab();
+        showToast("Yeni kooperatif borcu eklendi!");
+      });
+    };
+  }
+  if ($("btn-coop-add-pay")) {
+    $("btn-coop-add-pay").onclick = () => {
+      const coop = state.cooperative || (state.cooperative = FE.createEmptyCooperative());
+      openEditModal("Yeni Apsiyon Banka Ödemesi Ekle", [
+        { key: "date", label: "Ödeme Tarihi", type: "date", value: FE.todayISO() },
+        { key: "amountTL", label: "Ödenen Tutar (₺)", type: "number", step: "0.01", value: 72000 },
+        { key: "eurRate", label: "Ödeme Günü EUR Kuru (₺)", type: "number", step: "0.01", value: coop.currentRates.EUR },
+        { key: "usdRate", label: "Ödeme Günü USD Kuru (₺)", type: "number", step: "0.01", value: coop.currentRates.USD },
+        { key: "goldRate", label: "Ödeme Günü Gr Altın (₺)", type: "number", step: "1", value: coop.currentRates.GOLD_GR },
+        { key: "note", label: "Açıklama", type: "text", value: "Banka Ödemesi" }
+      ], async (v) => {
+        const amt = Number(v.amountTL) || 0;
+        if (amt <= 0) return;
+        coop.apsiyonPayments.push({
+          id: FE.uid("apspay"),
+          date: v.date || FE.todayISO(),
+          amountTL: amt,
+          eurRate: Number(v.eurRate) || coop.currentRates.EUR,
+          usdRate: Number(v.usdRate) || coop.currentRates.USD,
+          goldRate: Number(v.goldRate) || coop.currentRates.GOLD_GR,
+          note: String(v.note || "Banka Ödemesi").trim()
+        });
+        await saveState();
+        renderCooperativeTab();
+        showToast("Apsiyon ödemesi kaydedildi ve FIFO faiz güncellendi!");
+      });
+    };
+  }
 
   renderAll();
 })();

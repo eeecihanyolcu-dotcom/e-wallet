@@ -32,11 +32,12 @@
       </div>
     </header>
 
-    <!-- SADE 4 SEKME -->
+    <!-- SADE 5 SEKME -->
     <nav class="nav-tabs" aria-label="Ana Menü">
       <button class="nav-tab active" data-tab="kokpit" type="button">📊 Kokpit &amp; Ödemeler</button>
       <button class="nav-tab" data-tab="gecmis" type="button">📅 Aylık &amp; Yıllık Geçmiş</button>
       <button class="nav-tab" data-tab="varliklar" type="button">💳 Kartlar, Sabitler &amp; Krediler</button>
+      <button class="nav-tab" data-tab="kooperatif" type="button">🏗️ Kooperatif</button>
       <button class="nav-tab" data-tab="drive" type="button">☁️ Google Drive &amp; Yedek</button>
     </nav>
 
@@ -254,7 +255,123 @@
       </div>
     </section>
 
-    <!-- 4. GOOGLE DRIVE & VERI MERKEZI -->
+    <!-- 4. KOOPERATIF OZEL SEKMESI (AYLIK BUTCEDEN BAGIMSIZ) -->
+    <section id="tab-kooperatif" class="tab-panel hidden">
+      <div class="panel" style="padding:14px 16px;">
+        <div class="panel-head" style="margin-bottom:10px;">
+          <div>
+            <h2 id="coop-title">🏗️ Kooperatif Ödeme Tablosu (Bütçeden Bağımsız)</h2>
+            <p>Ödeme tarihlerindeki EUR, USD ve Gram Altın karşılıkları + Nisan 2026 Apsiyon gecikme tazminatı takibi.</p>
+          </div>
+          <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
+            <button id="btn-coop-add-row" class="btn btn-primary btn-sm" type="button">+ Yeni Taksit / Borç</button>
+            <button id="btn-coop-add-pay" class="btn btn-green btn-sm" type="button">+ Apsiyon Ödemesi Ekle</button>
+          </div>
+        </div>
+        <div id="coop-kpi-grid" class="kpi-grid" style="margin-bottom:0;"></div>
+      </div>
+
+      <!-- Apsiyon Faiz Analizi & Kur / Simulator Cubugu -->
+      <div class="two-col">
+        <div class="panel">
+          <div class="panel-head">
+            <div>
+              <h2>⚖️ Apsiyon Gecikme Tazminatı &amp; Simülatör</h2>
+              <p>Apsiyon kuralı: FIFO + oransal dağıtım (Nis–Ağu 2026: <strong>%2,00/ay</strong> · Eyl 2026+: <strong>%2,58/ay</strong>, günlük %0,086)</p>
+            </div>
+            <div style="display:flex; gap:6px;">
+              <button id="btn-coop-asof-pdf" class="btn btn-ghost btn-sm" type="button" title="Ekstre tarihiyle birebir karşılaştır">📄 24.12.2026</button>
+              <button id="btn-coop-asof-today" class="btn btn-ghost btn-sm" type="button">📅 Bugün</button>
+            </div>
+          </div>
+          <div class="form-grid" style="margin-bottom:10px;">
+            <label class="field">Faiz Hesap Tarihi
+              <input id="coop-asof" type="date" />
+            </label>
+            <label class="field">Simülasyon Ödeme (₺)
+              <input id="coop-sim-amt" type="number" step="1000" placeholder="Örn: 440251" />
+            </label>
+            <label class="field">Simülasyon Tarihi
+              <input id="coop-sim-date" type="date" />
+            </label>
+            <label class="field">Özel Aylık Faiz (%)
+              <input id="coop-sim-rate" type="number" step="0.01" placeholder="Otomatik (%2 / %2,58)" />
+            </label>
+          </div>
+          <div id="coop-interest-audit" class="preview-strip"></div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head">
+            <div>
+              <h2>💱 Kalan Borç İçin Güncel Kurlar</h2>
+              <p>Ödenen satırlar kendi ödeme tarihindeki kurları kullanır; kalan borç bu kurlarla hesaplanır.</p>
+            </div>
+            <button id="btn-coop-save-rates" class="btn btn-primary btn-sm" type="button">💾 Kurları Kaydet</button>
+          </div>
+          <div class="form-grid" style="margin-bottom:10px;">
+            <label class="field">Güncel EUR (₺)
+              <input id="coop-rt-eur" type="number" step="0.05" />
+            </label>
+            <label class="field">Güncel USD (₺)
+              <input id="coop-rt-usd" type="number" step="0.05" />
+            </label>
+            <label class="field">Güncel Gr Altın (₺)
+              <input id="coop-rt-gold" type="number" step="10" />
+            </label>
+          </div>
+          <div id="coop-fx-summary" class="preview-strip"></div>
+        </div>
+      </div>
+
+      <!-- Excel Benzeri Ana Tablo -->
+      <div class="panel" style="padding:14px;">
+        <div class="panel-head" style="margin-bottom:10px;">
+          <div>
+            <h2>📑 Kooperatif Ödeme Çizelgesi (Excel Görünümü)</h2>
+            <p>Herhangi bir satırın ✏️ butonuna tıklayarak ödeme tarihi, tutar, EUR/USD/Altın kurları ve notlarını düzenleyebilirsin.</p>
+          </div>
+          <div id="coop-filter-bar" style="display:flex; gap:6px; flex-wrap:wrap;"></div>
+        </div>
+        <div class="excel-wrap">
+          <table class="excel-table">
+            <thead>
+              <tr>
+                <th class="col-idx">#</th>
+                <th>Dönem / Vade</th>
+                <th>Tür / Açıklama</th>
+                <th class="num">Planlanan (₺)</th>
+                <th>Ödeme Tarihi</th>
+                <th class="num">Ödenen (₺)</th>
+                <th class="num">EUR Kur</th>
+                <th class="num">Ödenen (€)</th>
+                <th class="num">Ödenen ($)</th>
+                <th class="num">Altın (gr)</th>
+                <th class="num">Kalan (₺)</th>
+                <th class="num">Tazminat (₺)</th>
+                <th>Durum</th>
+                <th class="col-act">İşlem</th>
+              </tr>
+            </thead>
+            <tbody id="coop-table-body"></tbody>
+            <tfoot id="coop-table-foot"></tfoot>
+          </table>
+        </div>
+      </div>
+
+      <!-- Apsiyon Banka Tahsilat Hareketleri (FIFO Kaynagi) -->
+      <div class="panel">
+        <div class="panel-head">
+          <div>
+            <h2>🏦 Apsiyon Dönemi Banka Tahsilatları (Nisan 2026+)</h2>
+            <p>Gecikme tazminatı FIFO hesabı bu tarih ve tutarlara göre otomatik yürütülür.</p>
+          </div>
+        </div>
+        <div id="coop-aps-payments" class="checklist"></div>
+      </div>
+    </section>
+
+    <!-- 5. GOOGLE DRIVE & VERI MERKEZI -->
     <section id="tab-drive" class="tab-panel hidden">
       <div class="two-col">
         <div class="panel">
