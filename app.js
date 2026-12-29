@@ -1154,7 +1154,9 @@
       return true;
     });
 
-    let fSched = 0, fPaid = 0, fEur = 0, fUsd = 0, fGold = 0, fRem = 0, fTaz = 0;
+    let fSched = 0, fPaid = 0, fRem = 0, fTaz = 0;
+    let fPaidEur = 0, fPaidUsd = 0, fPaidGold = 0;
+    let fRemEur = 0, fRemUsd = 0, fRemGold = 0;
     let apsSepShown = false;
 
     const tbody = $("coop-table-body");
@@ -1162,11 +1164,14 @@
       const en = r.entry;
       fSched += r.scheduledTL;
       fPaid += r.paidTL;
-      fEur += r.paidEUR;
-      fUsd += r.paidUSD;
-      fGold += r.paidGOLD;
       fRem += r.remainingTL;
       fTaz += r.calcTazminatTL;
+      fPaidEur += r.paidEUR;
+      fPaidUsd += r.paidUSD;
+      fPaidGold += r.paidGOLD;
+      fRemEur += r.remEUR;
+      fRemUsd += r.remUSD;
+      fRemGold += r.remGOLD;
 
       const showSep = !apsSepShown && en.apsiyonDebt && coopFilter === "ALL";
       if (showSep) apsSepShown = true;
@@ -1187,6 +1192,29 @@
         ? `Günlük +${FE.formatTRY(r.dailyInterestTL, true)} (%${FE.formatNum(r.monthlyRatePct, 2)}/ay)`
         : (r.recordedTazminatTL > 0 ? `PDF Ekstre: ${FE.formatTRY(r.recordedTazminatTL, true)}` : "");
 
+      // Odenen satirlarda kendi kuru, gelecek/kalan satirlarda guncel kur (~tahmini) goster
+      const isFutureOnly = r.paidTL <= 0 && r.remainingTL > 0;
+      const isPartial = r.paidTL > 0 && r.remainingTL > 1;
+      const rowTotalEur = r.paidEUR + r.remEUR;
+      const rowTotalUsd = r.paidUSD + r.remUSD;
+      const rowTotalGold = r.paidGOLD + r.remGOLD;
+
+      const kurCell = isFutureOnly
+        ? `<span class="est-fx" title="Güncel kur tahmini">~${FE.formatNum(curR.EUR, 2)}</span>`
+        : (r.avgEurRate > 0 ? FE.formatNum(r.avgEurRate, 2) : "—");
+      const fxTip = isFutureOnly
+        ? `Güncel kur tahmini (EUR ${curR.EUR} / USD ${curR.USD} / Altın ${curR.GOLD_GR})`
+        : (isPartial ? `Ödenen: €${FE.formatNum(r.paidEUR, 1)} + Kalan tahmini: ~€${FE.formatNum(r.remEUR, 1)}` : "");
+      const eurCell = isFutureOnly
+        ? `<span class="est-fx" title="${escapeHtml(fxTip)}">~${FE.formatNum(r.remEUR, 1)}</span>`
+        : (isPartial ? `<span title="${escapeHtml(fxTip)}">${FE.formatNum(r.paidEUR, 1)} <span class="est-fx">+~${FE.formatNum(r.remEUR, 0)}</span></span>` : (rowTotalEur > 0 ? FE.formatNum(rowTotalEur, 1) : "—"));
+      const usdCell = isFutureOnly
+        ? `<span class="est-fx" title="${escapeHtml(fxTip)}">~${FE.formatNum(r.remUSD, 1)}</span>`
+        : (isPartial ? `<span title="${escapeHtml(fxTip)}">${FE.formatNum(r.paidUSD, 1)} <span class="est-fx">+~${FE.formatNum(r.remUSD, 0)}</span></span>` : (rowTotalUsd > 0 ? FE.formatNum(rowTotalUsd, 1) : "—"));
+      const goldCell = isFutureOnly
+        ? `<span class="est-fx" title="${escapeHtml(fxTip)}">~${FE.formatNum(r.remGOLD, 2)}</span>`
+        : (isPartial ? `<span title="${escapeHtml(fxTip)}">${FE.formatNum(r.paidGOLD, 1)} <span class="est-fx">+~${FE.formatNum(r.remGOLD, 1)}</span></span>` : (rowTotalGold > 0 ? FE.formatNum(rowTotalGold, 2) : "—"));
+
       return `
         <tr class="${rowCls}">
           <td class="col-idx">${i + 1}</td>
@@ -1195,10 +1223,10 @@
           <td class="num coop-num">${FE.formatNum(r.scheduledTL, 0)}</td>
           <td style="color:var(--muted);">${escapeHtml(payDates)}</td>
           <td class="num coop-num ${r.paidTL > 0 ? "text-green" : ""}">${r.paidTL > 0 ? FE.formatNum(r.paidTL, 0) : "—"}</td>
-          <td class="num">${r.avgEurRate > 0 ? FE.formatNum(r.avgEurRate, 2) : "—"}</td>
-          <td class="num coop-num">${r.paidEUR > 0 ? FE.formatNum(r.paidEUR, 1) : "—"}</td>
-          <td class="num coop-num">${r.paidUSD > 0 ? FE.formatNum(r.paidUSD, 1) : "—"}</td>
-          <td class="num coop-num">${r.paidGOLD > 0 ? FE.formatNum(r.paidGOLD, 2) : "—"}</td>
+          <td class="num">${kurCell}</td>
+          <td class="num coop-num">${eurCell}</td>
+          <td class="num coop-num">${usdCell}</td>
+          <td class="num coop-num">${goldCell}</td>
           <td class="num coop-num ${r.remainingTL > 0 ? "text-amber" : ""}">${r.remainingTL > 0 ? FE.formatNum(r.remainingTL, 0) : "0"}</td>
           <td class="num coop-num ${r.calcTazminatTL > 0 ? "text-red" : ""}" title="${escapeHtml(tazTitle)}">${r.calcTazminatTL > 0 ? FE.formatNum(r.calcTazminatTL, 2) : "—"}</td>
           <td>${badgeMap[r.status] || ""}</td>
@@ -1209,19 +1237,54 @@
       `;
     }).join("") : `<tr><td colspan="14" style="text-align:center; color:var(--muted); padding:16px;">Bu filtrede kayıt yok.</td></tr>`;
 
+    const fRemWithTaz = fRem + fTaz;
+    const fRemWithTazEur = curR.EUR > 0 ? fRemWithTaz / curR.EUR : fRemEur;
+    const fRemWithTazUsd = curR.USD > 0 ? fRemWithTaz / curR.USD : fRemUsd;
+    const fRemWithTazGold = curR.GOLD_GR > 0 ? fRemWithTaz / curR.GOLD_GR : fRemGold;
+    const fTotalTL = fPaid + fRemWithTaz;
+    const fTotalEur = fPaidEur + fRemWithTazEur;
+    const fTotalUsd = fPaidUsd + fRemWithTazUsd;
+    const fTotalGold = fPaidGold + fRemWithTazGold;
+
     $("coop-table-foot").innerHTML = `
-      <tr>
-        <td colspan="3">TOPLAM (${filtered.length} satır)</td>
-        <td class="num coop-num">${FE.formatNum(fSched, 0)} ₺</td>
+      <tr class="foot-paid">
+        <td colspan="3">✅ ÖDENEN TOPLAM (${filtered.length} satır)</td>
+        <td class="num coop-num">—</td>
         <td>—</td>
         <td class="num coop-num text-green">${FE.formatNum(fPaid, 0)} ₺</td>
-        <td class="num">${fEur > 0 ? FE.formatNum(fPaid / fEur, 2) : "—"}</td>
-        <td class="num coop-num">€${FE.formatNum(fEur, 1)}</td>
-        <td class="num coop-num">$${FE.formatNum(fUsd, 1)}</td>
-        <td class="num coop-num">${FE.formatNum(fGold, 2)} gr</td>
+        <td class="num">${fPaidEur > 0 ? FE.formatNum(fPaid / fPaidEur, 2) : "—"}</td>
+        <td class="num coop-num text-green">€${FE.formatNum(fPaidEur, 1)}</td>
+        <td class="num coop-num text-green">$${FE.formatNum(fPaidUsd, 1)}</td>
+        <td class="num coop-num text-green">${FE.formatNum(fPaidGold, 2)} gr</td>
+        <td class="num">—</td>
+        <td class="num">—</td>
+        <td colspan="2"><span class="excel-badge paid">Ödenen</span></td>
+      </tr>
+      <tr class="foot-rem">
+        <td colspan="3">🗓️ ÖDENECEK (KALAN + TAZMİNAT · Güncel Kur)</td>
+        <td class="num coop-num text-amber">${FE.formatNum(fRemWithTaz, 0)} ₺</td>
+        <td style="color:var(--muted); font-size:0.72rem;">Güncel Kur</td>
+        <td class="num">—</td>
+        <td class="num est-fx">~${FE.formatNum(curR.EUR, 2)}</td>
+        <td class="num coop-num est-fx">~€${FE.formatNum(fRemWithTazEur, 1)}</td>
+        <td class="num coop-num est-fx">~$${FE.formatNum(fRemWithTazUsd, 1)}</td>
+        <td class="num coop-num est-fx">~${FE.formatNum(fRemWithTazGold, 2)} gr</td>
         <td class="num coop-num text-amber">${FE.formatNum(fRem, 0)} ₺</td>
         <td class="num coop-num text-red">${FE.formatNum(fTaz, 2)} ₺</td>
-        <td colspan="2"></td>
+        <td colspan="2"><span class="excel-badge upcoming">Ödenecek</span></td>
+      </tr>
+      <tr class="foot-total">
+        <td colspan="3">📊 GENEL TOPLAM (ÖDENEN + ÖDENECEK)</td>
+        <td class="num coop-num text-blue">${FE.formatNum(fTotalTL, 0)} ₺</td>
+        <td style="color:var(--muted); font-size:0.72rem;">Plan: ${FE.formatNum(fSched, 0)} ₺</td>
+        <td class="num coop-num text-green">${FE.formatNum(fPaid, 0)} ₺</td>
+        <td class="num">${fTotalEur > 0 ? FE.formatNum(fTotalTL / fTotalEur, 2) : "—"}</td>
+        <td class="num coop-num text-blue">€${FE.formatNum(fTotalEur, 1)}</td>
+        <td class="num coop-num text-blue">$${FE.formatNum(fTotalUsd, 1)}</td>
+        <td class="num coop-num text-blue">${FE.formatNum(fTotalGold, 2)} gr</td>
+        <td class="num coop-num text-amber">${FE.formatNum(fRem, 0)} ₺</td>
+        <td class="num coop-num text-red">${FE.formatNum(fTaz, 2)} ₺</td>
+        <td colspan="2"><span class="pill blue" style="padding:2px 7px; font-size:0.71rem;">Toplam</span></td>
       </tr>
     `;
 

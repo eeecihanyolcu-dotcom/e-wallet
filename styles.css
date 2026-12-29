@@ -361,13 +361,28 @@ body.privacy-mode .coop-num {
   border-bottom: 2px solid #334155;
 }
 .excel-table tfoot td {
-  position: sticky;
-  bottom: 0;
-  z-index: 2;
   background: #17253d;
   color: #f8fafc;
   font-weight: 800;
+  border-top: 1px solid #334155;
+}
+.excel-table tfoot tr.foot-paid td {
+  border-top: 2px solid var(--green);
+  background: #122629;
+}
+.excel-table tfoot tr.foot-rem td {
+  background: #231e18;
+}
+.excel-table tfoot tr.foot-total td {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
   border-top: 2px solid var(--primary);
+  background: #17253d;
+}
+.est-fx {
+  color: #7dd3fc;
+  font-style: italic;
 }
 .excel-table tbody tr:nth-child(even) { background: rgba(255, 255, 255, 0.02); }
 .excel-table tbody tr:hover { background: rgba(56, 189, 248, 0.09); }
