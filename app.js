@@ -45,6 +45,7 @@
   let viewingMonth = state.activeMonth;
   let selectedHistoryYear = "ALL";
   let coopFilter = "ALL";
+  let coopChartMode = "eur";
   let coopAsOf = FE.todayISO();
   let fileHandle = null;
 
@@ -1393,6 +1394,9 @@
       btn.onclick = () => openCoopEntryModal(btn.dataset.editCoop);
     });
 
+    // 5.5) Euro & Altin Odeme Grafigi
+    renderCoopChart(res, curR);
+
     // 6) Apsiyon Banka Tahsilat Listesi
     const apsPays = (coop.apsiyonPayments || []).slice().sort((a, b) => String(b.date || "").localeCompare(String(a.date || "")));
     const apsBox = $("coop-aps-payments");
@@ -1421,6 +1425,170 @@
         showToast("Tahsilat silindi.");
       };
     });
+  }
+
+  function renderCoopChart(res, curR) {
+    const box = $("coop-chart-box");
+    const ctrl = $("coop-chart-controls");
+    const leg = $("coop-chart-legend");
+    if (!box || !ctrl || !leg) return;
+
+    const modes = [
+      { id: "eur", label: "💶 Euro (€) & EUR Kuru" },
+      { id: "gold", label: "🪙 Gram Altın (gr) & Altın Fiyatı" },
+      { id: "cum", label: "📈 Kümülatif (€ vs gr Altın)" }
+    ];
+    ctrl.innerHTML = modes.map((m) =>
+      `<button type="button" class="btn btn-sm ${coopChartMode === m.id ? "btn-primary" : "btn-ghost"}" data-chart-mode="${m.id}">${m.label}</button>`
+    ).join("");
+    ctrl.querySelectorAll("[data-chart-mode]").forEach((b) => {
+      b.onclick = () => { coopChartMode = b.dataset.chartMode; renderCoopChart(res, curR); };
+    });
+
+    // Yillara gore grupla (2022..2027)
+    const byYear = {};
+    (res.rows || []).forEach((r) => {
+      const yr = String((r.entry && r.entry.period) || "").slice(0, 4);
+      if (!/^\d{4}$/.test(yr)) return;
+      if (!byYear[yr]) {
+        byYear[yr] = { year: yr, paidEUR: 0, remEUR: 0, paidGOLD: 0, remGOLD: 0, paidTL: 0, remTL: 0, eurSum: 0, eurCnt: 0, goldSum: 0, goldCnt: 0 };
+      }
+      const y = byYear[yr];
+      y.paidEUR += r.paidEUR || 0;
+      y.remEUR += r.remEUR || 0;
+      y.paidGOLD += r.paidGOLD || 0;
+      y.remGOLD += r.remGOLD || 0;
+      y.paidTL += r.paidTL || 0;
+      y.remTL += r.remainingTL || 0;
+      if (r.avgEurRate > 0) { y.eurSum += r.avgEurRate; y.eurCnt += 1; }
+      if (r.avgGoldRate > 0) { y.goldSum += r.avgGoldRate; y.goldCnt += 1; }
+    });
+
+    const years = Object.keys(byYear).sort().map((k) => {
+      const y = byYear[k];
+      y.avgEur = y.eurCnt > 0 ? y.eurSum / y.eurCnt : curR.EUR;
+      y.avgGold = y.goldCnt > 0 ? y.goldSum / y.goldCnt : curR.GOLD_GR;
+      return y;
+    });
+
+    if (!years.length) {
+      box.innerHTML = `<div style="color:var(--muted); font-size:0.84rem; padding:12px;">Grafik için henüz veri yok.</div>`;
+      leg.innerHTML = "";
+      return;
+    }
+
+    const W = 820, H = 260, padL = 58, padR = 58, padT = 28, padB = 46;
+    const plotW = W - padL - padR;
+    const plotH = H - padT - padB;
+
+    if (coopChartMode === "eur" || coopChartMode === "gold") {
+      const isEur = coopChartMode === "eur";
+      const maxBar = Math.max(1, ...years.map((y) => isEur ? (y.paidEUR + y.remEUR) : (y.paidGOLD + y.remGOLD)));
+      const maxRate = Math.max(1, ...years.map((y) => isEur ? y.avgEur : y.avgGold));
+      const stepX = plotW / years.length;
+      const barW = Math.min(54, stepX * 0.48);
+
+      // Yatay kilavuz cizgileri
+      let gridSvg = "";
+      for (let g = 0; g <= 4; g++) {
+        const yy = padT + plotH - (plotH * g / 4);
+        const val = maxBar * g / 4;
+        const rVal = maxRate * g / 4;
+        gridSvg += `<line x1="${padL}" y1="${yy}" x2="${W - padR}" y2="${yy}" stroke="#1e293b" stroke-width="1" />`;
+        gridSvg += `<text x="${padL - 8}" y="${yy + 4}" text-anchor="end" fill="#94a3b8" font-size="10">${isEur ? "€" + FE.formatNum(val, 0) : FE.formatNum(val, 0) + "g"}</text>`;
+        gridSvg += `<text x="${W - padR + 8}" y="${yy + 4}" text-anchor="start" fill="#f59e0b" font-size="10">${isEur ? FE.formatNum(rVal, 1) + "₺" : FE.formatNum(rVal, 0) + "₺"}</text>`;
+      }
+
+      let barsSvg = "";
+      const pts = [];
+      years.forEach((y, i) => {
+        const cx = padL + stepX * i + stepX / 2;
+        const paidV = isEur ? y.paidEUR : y.paidGOLD;
+        const remV = isEur ? y.remEUR : y.remGOLD;
+        const totV = paidV + remV;
+        const hPaid = (paidV / maxBar) * plotH;
+        const hRem = (remV / maxBar) * plotH;
+        const yPaid = padT + plotH - hPaid;
+        const yRem = yPaid - hRem;
+
+        const paidColor = isEur ? "#22c55e" : "#eab308";
+        const remColor = isEur ? "#38bdf8" : "#fb923c";
+        const unit = isEur ? "€" : " gr";
+        const rateV = isEur ? y.avgEur : y.avgGold;
+
+        if (hPaid > 0.5) {
+          barsSvg += `<rect x="${cx - barW / 2}" y="${yPaid}" width="${barW}" height="${hPaid}" rx="4" fill="${paidColor}" opacity="0.88"><title>${y.year} Ödenen: ${FE.formatNum(paidV, 1)}${unit}</title></rect>`;
+        }
+        if (hRem > 0.5) {
+          barsSvg += `<rect x="${cx - barW / 2}" y="${yRem}" width="${barW}" height="${hRem}" rx="4" fill="${remColor}" opacity="0.65" stroke="${remColor}" stroke-dasharray="3,2"><title>${y.year} Kalan Tahmini: ~${FE.formatNum(remV, 1)}${unit}</title></rect>`;
+        }
+        barsSvg += `<text x="${cx}" y="${Math.max(14, yRem - 5)}" text-anchor="middle" fill="#e2e8f0" font-size="10.5" font-weight="700">${isEur ? "€" + FE.formatNum(totV, 0) : FE.formatNum(totV, 0) + "g"}</text>`;
+        barsSvg += `<text x="${cx}" y="${H - 22}" text-anchor="middle" fill="#f8fafc" font-size="11.5" font-weight="700">${y.year}</text>`;
+        barsSvg += `<text x="${cx}" y="${H - 8}" text-anchor="middle" fill="#f59e0b" font-size="9.5">${isEur ? "Kur: " + FE.formatNum(rateV, 1) + "₺" : FE.formatNum(rateV, 0) + "₺/g"}</text>`;
+
+        const ry = padT + plotH - (rateV / maxRate) * plotH;
+        pts.push({ x: cx, y: ry, year: y.year, rate: rateV });
+      });
+
+      const poly = pts.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ");
+      const lineSvg = `<polyline fill="none" stroke="#f59e0b" stroke-width="2.5" points="${poly}" />` +
+        pts.map((p) => `<circle cx="${p.x}" cy="${p.y}" r="4.5" fill="#f59e0b" stroke="#0c1424" stroke-width="1.5"><title>${p.year} Ort. ${isEur ? "EUR Kuru" : "Gr Altın"}: ${FE.formatNum(p.rate, isEur ? 2 : 0)} ₺</title></circle>`).join("");
+
+      box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Kooperatif ödeme grafiği">${gridSvg}${barsSvg}${lineSvg}</svg>`;
+      leg.innerHTML = isEur
+        ? `<span><i class="legend-dot" style="background:#22c55e;"></i>Ödenen (€)</span>
+           <span><i class="legend-dot" style="background:#38bdf8;"></i>Kalan / Gelecek (~€ Güncel Kur)</span>
+           <span><i class="legend-dot" style="background:#f59e0b;"></i>Yıllık Ort. EUR/TRY Kuru (Sağ Eksen)</span>`
+        : `<span><i class="legend-dot" style="background:#eab308;"></i>Ödenen (gr Altın)</span>
+           <span><i class="legend-dot" style="background:#fb923c;"></i>Kalan / Gelecek (~gr Güncel Fiyat)</span>
+           <span><i class="legend-dot" style="background:#f59e0b;"></i>Yıllık Ort. Gr Altın Fiyatı (Sağ Eksen)</span>`;
+    } else {
+      // Kumulatif Euro (€) ve Gram Altin (gr) birikim cizgisi
+      let cEur = 0, cGold = 0;
+      const cumPts = years.map((y) => {
+        cEur += y.paidEUR + y.remEUR;
+        cGold += y.paidGOLD + y.remGOLD;
+        return { year: y.year, eur: cEur, gold: cGold };
+      });
+      const maxE = Math.max(1, ...cumPts.map((p) => p.eur));
+      const maxG = Math.max(1, ...cumPts.map((p) => p.gold));
+      const stepX = cumPts.length > 1 ? plotW / (cumPts.length - 1) : plotW;
+
+      let gridSvg = "";
+      for (let g = 0; g <= 4; g++) {
+        const yy = padT + plotH - (plotH * g / 4);
+        gridSvg += `<line x1="${padL}" y1="${yy}" x2="${W - padR}" y2="${yy}" stroke="#1e293b" stroke-width="1" />`;
+        gridSvg += `<text x="${padL - 8}" y="${yy + 4}" text-anchor="end" fill="#38bdf8" font-size="10">€${FE.formatNum(maxE * g / 4, 0)}</text>`;
+        gridSvg += `<text x="${W - padR + 8}" y="${yy + 4}" text-anchor="start" fill="#eab308" font-size="10">${FE.formatNum(maxG * g / 4, 0)}g</text>`;
+      }
+
+      const eCoords = cumPts.map((p, i) => ({ x: padL + stepX * i, y: padT + plotH - (p.eur / maxE) * plotH, p }));
+      const gCoords = cumPts.map((p, i) => ({ x: padL + stepX * i, y: padT + plotH - (p.gold / maxG) * plotH, p }));
+
+      const areaE = `${padL},${padT + plotH} ` + eCoords.map((c) => `${c.x.toFixed(1)},${c.y.toFixed(1)}`).join(" ") + ` ${eCoords[eCoords.length - 1].x.toFixed(1)},${padT + plotH}`;
+      const lineE = eCoords.map((c) => `${c.x.toFixed(1)},${c.y.toFixed(1)}`).join(" ");
+      const lineG = gCoords.map((c) => `${c.x.toFixed(1)},${c.y.toFixed(1)}`).join(" ");
+
+      let labelsSvg = "";
+      eCoords.forEach((c, i) => {
+        const gc = gCoords[i];
+        labelsSvg += `<circle cx="${c.x}" cy="${c.y}" r="4.5" fill="#38bdf8"><title>${c.p.year} Kümülatif: €${FE.formatNum(c.p.eur, 0)}</title></circle>`;
+        labelsSvg += `<text x="${c.x}" y="${Math.max(14, c.y - 8)}" text-anchor="middle" fill="#7dd3fc" font-size="10" font-weight="700">€${FE.formatNum(c.p.eur, 0)}</text>`;
+        labelsSvg += `<circle cx="${gc.x}" cy="${gc.y}" r="4.5" fill="#eab308"><title>${gc.p.year} Kümülatif Altın: ${FE.formatNum(gc.p.gold, 0)} gr</title></circle>`;
+        labelsSvg += `<text x="${gc.x}" y="${H - 22}" text-anchor="middle" fill="#f8fafc" font-size="11.5" font-weight="700">${c.p.year}</text>`;
+        labelsSvg += `<text x="${gc.x}" y="${H - 8}" text-anchor="middle" fill="#eab308" font-size="9.5">${FE.formatNum(gc.p.gold, 0)} gr</text>`;
+      });
+
+      box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Kümülatif Euro ve Altın grafiği">
+        ${gridSvg}
+        <polygon points="${areaE}" fill="rgba(56,189,248,0.14)" />
+        <polyline fill="none" stroke="#38bdf8" stroke-width="2.5" points="${lineE}" />
+        <polyline fill="none" stroke="#eab308" stroke-width="2.5" stroke-dasharray="5,3" points="${lineG}" />
+        ${labelsSvg}
+      </svg>`;
+      leg.innerHTML = `<span><i class="legend-dot" style="background:#38bdf8;"></i>Kümülatif Toplam (€ · Sol Eksen)</span>
+        <span><i class="legend-dot" style="background:#eab308;"></i>Kümülatif Toplam (gr Altın · Sağ Eksen)</span>`;
+    }
   }
 
   function openCoopEntryModal(entryId) {

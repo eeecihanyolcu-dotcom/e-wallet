@@ -420,6 +420,36 @@ body.privacy-mode .coop-num {
   padding: 0;
   accent-color: var(--primary);
 }
+.coop-chart-box {
+  width: 100%;
+  overflow-x: auto;
+  background: #0c1424;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 12px;
+}
+.coop-chart-box svg {
+  display: block;
+  width: 100%;
+  min-width: 560px;
+  height: auto;
+}
+.coop-chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  margin-top: 10px;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+.legend-dot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  margin-right: 5px;
+  vertical-align: middle;
+}
 .excel-table tbody tr:nth-child(even) { background: rgba(255, 255, 255, 0.02); }
 .excel-table tbody tr:hover { background: rgba(56, 189, 248, 0.09); }
 .excel-table tbody tr.row-overdue { background: rgba(239, 68, 68, 0.10); }
