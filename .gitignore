@@ -1,0 +1,5 @@
+# Kisisel finans verilerinin yanlislikla buluta yuklenmesini onle
+butce_data*.json
+*ewallet_data*.json
+.DS_Store
+Thumbs.db
