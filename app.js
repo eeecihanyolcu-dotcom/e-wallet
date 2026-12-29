@@ -684,17 +684,26 @@
   // Evrensel Duzenleme Modali (Limit gibi gereksiz alanlar yok!)
   // -------------------------------------------------------------------------
   let modalOnSave = null;
-  function openEditModal(title, fields, onSave) {
+  function openEditModal(title, fields, onSave, onOpen) {
     modalOnSave = onSave;
     $("modal-title").textContent = title;
-    $("modal-fields").innerHTML = fields.map((f) => `
-      <label class="field">${escapeHtml(f.label)}
-        <input name="${escapeHtml(f.key)}" type="${escapeHtml(f.type || "text")}" ${f.step ? `step="${escapeHtml(f.step)}"` : ""} value="${escapeHtml(f.value)}" />
-      </label>
-    `).join("");
+    $("modal-fields").innerHTML = fields.map((f) => {
+      if (f.type === "select") {
+        const opts = (f.options || []).map((o) =>
+          `<option value="${escapeHtml(o.value)}" ${String(o.value) === String(f.value) ? "selected" : ""}>${escapeHtml(o.label)}</option>`
+        ).join("");
+        return `<label class="field">${escapeHtml(f.label)}<select name="${escapeHtml(f.key)}">${opts}</select></label>`;
+      }
+      return `
+        <label class="field">${escapeHtml(f.label)}
+          <input name="${escapeHtml(f.key)}" type="${escapeHtml(f.type || "text")}" ${f.step ? `step="${escapeHtml(f.step)}"` : ""} value="${escapeHtml(f.value)}" />
+        </label>
+      `;
+    }).join("");
     $("edit-modal").classList.remove("hidden");
-    const firstInput = $("modal-fields").querySelector("input");
-    if (firstInput) firstInput.focus();
+    if (typeof onOpen === "function") onOpen($("modal-fields"));
+    const firstCtrl = $("modal-fields").querySelector("select, input");
+    if (firstCtrl) firstCtrl.focus();
   }
 
   function closeEditModal() {
@@ -709,7 +718,7 @@
     e.preventDefault();
     if (!modalOnSave) return;
     const vals = {};
-    $("modal-fields").querySelectorAll("input").forEach((inp) => { vals[inp.name] = inp.value; });
+    $("modal-fields").querySelectorAll("input, select").forEach((inp) => { vals[inp.name] = inp.value; });
     const fn = modalOnSave;
     closeEditModal();
     await fn(vals);
@@ -1441,28 +1450,86 @@
   if ($("btn-coop-add-pay")) {
     $("btn-coop-add-pay").onclick = () => {
       const coop = state.cooperative || (state.cooperative = FE.createEmptyCooperative());
-      openEditModal("Yeni Apsiyon Banka Ödemesi Ekle", [
+      const curR = coop.currentRates || { EUR: 55.5, USD: 47.8, GOLD_GR: 5200 };
+      const calc = FE.computeCooperative(coop, coopAsOf || FE.todayISO());
+
+      // Once odenmemis/kismi taksitler, sonra tum diger taksitler
+      const unpaidRows = calc.rows.filter((r) => r.remainingTL > 1);
+      const paidRows = calc.rows.filter((r) => r.remainingTL <= 1).reverse();
+      const ordered = unpaidRows.concat(paidRows);
+
+      const remById = {};
+      const labelById = {};
+      const options = ordered.map((r) => {
+        const en = r.entry;
+        remById[en.id] = r.remainingTL > 1 ? Math.round(r.remainingTL * 100) / 100 : r.scheduledTL;
+        labelById[en.id] = `${en.period || ""} ${en.label || en.type || ""}`.trim();
+        const tag = r.remainingTL > 1
+          ? `Kalan: ${FE.formatNum(r.remainingTL, 0)} ₺`
+          : `Ödendi (${FE.formatNum(r.scheduledTL, 0)} ₺)`;
+        return {
+          value: en.id,
+          label: `${en.period || ""} · ${en.label || en.type || ""} (${tag})`
+        };
+      });
+      options.push({ value: "__GENERAL__", label: "Sadece Genel Apsiyon Havuzu (Taksit Seçmeden)" });
+
+      const defaultId = unpaidRows.length ? unpaidRows[0].entry.id : (options[0] ? options[0].value : "__GENERAL__");
+      const defaultAmt = remById[defaultId] || 72000;
+      const defaultNote = labelById[defaultId] ? `${labelById[defaultId]} ödemesi` : "Banka Ödemesi";
+
+      openEditModal("💸 Yeni Kooperatif Ödemesi Ekle", [
+        { key: "entryId", label: "Hangi Taksit / Borca Karşılık?", type: "select", value: defaultId, options },
         { key: "date", label: "Ödeme Tarihi", type: "date", value: FE.todayISO() },
-        { key: "amountTL", label: "Ödenen Tutar (₺)", type: "number", step: "0.01", value: 72000 },
-        { key: "eurRate", label: "Ödeme Günü EUR Kuru (₺)", type: "number", step: "0.01", value: coop.currentRates.EUR },
-        { key: "usdRate", label: "Ödeme Günü USD Kuru (₺)", type: "number", step: "0.01", value: coop.currentRates.USD },
-        { key: "goldRate", label: "Ödeme Günü Gr Altın (₺)", type: "number", step: "1", value: coop.currentRates.GOLD_GR },
-        { key: "note", label: "Açıklama", type: "text", value: "Banka Ödemesi" }
+        { key: "amountTL", label: "Ödenen Tutar (₺)", type: "number", step: "0.01", value: defaultAmt },
+        { key: "eurRate", label: "Ödeme Günü EUR Kuru (₺)", type: "number", step: "0.01", value: curR.EUR },
+        { key: "usdRate", label: "Ödeme Günü USD Kuru (₺)", type: "number", step: "0.01", value: curR.USD },
+        { key: "goldRate", label: "Ödeme Günü Gr Altın (₺)", type: "number", step: "1", value: curR.GOLD_GR },
+        { key: "note", label: "Açıklama / Dekont Notu", type: "text", value: defaultNote }
       ], async (v) => {
         const amt = Number(v.amountTL) || 0;
-        if (amt <= 0) return;
-        coop.apsiyonPayments.push({
-          id: FE.uid("apspay"),
-          date: v.date || FE.todayISO(),
-          amountTL: amt,
-          eurRate: Number(v.eurRate) || coop.currentRates.EUR,
-          usdRate: Number(v.usdRate) || coop.currentRates.USD,
-          goldRate: Number(v.goldRate) || coop.currentRates.GOLD_GR,
-          note: String(v.note || "Banka Ödemesi").trim()
-        });
+        if (amt <= 0) { showToast("Geçerli bir ödeme tutarı gir."); return; }
+        const pDate = v.date || FE.todayISO();
+        const eurR = Number(v.eurRate) || curR.EUR;
+        const usdR = Number(v.usdRate) || curR.USD;
+        const goldR = Number(v.goldRate) || curR.GOLD_GR;
+        const note = String(v.note || "Banka Ödemesi").trim();
+
+        const targetEntry = (coop.entries || []).find((x) => x.id === v.entryId);
+        if (targetEntry) {
+          targetEntry.payments = Array.isArray(targetEntry.payments) ? targetEntry.payments : [];
+          targetEntry.payments.push({ date: pDate, amountTL: amt, eurRate: eurR, usdRate: usdR, goldRate: goldR });
+        }
+
+        // Apsiyon donemi borcuysa veya genel havuz secildiyse FIFO tahsilat listesine de ekle
+        if (!targetEntry || targetEntry.apsiyonDebt) {
+          coop.apsiyonPayments = Array.isArray(coop.apsiyonPayments) ? coop.apsiyonPayments : [];
+          coop.apsiyonPayments.push({
+            id: FE.uid("apspay"),
+            date: pDate,
+            amountTL: amt,
+            eurRate: eurR,
+            usdRate: usdR,
+            goldRate: goldR,
+            entryId: targetEntry ? targetEntry.id : "",
+            note
+          });
+        }
+
         await saveState();
         renderCooperativeTab();
-        showToast("Apsiyon ödemesi kaydedildi ve FIFO faiz güncellendi!");
+        showToast("✅ Ödeme tabloya ve Apsiyon hesabına işlendi!");
+      }, (container) => {
+        const sel = container.querySelector('select[name="entryId"]');
+        const amtInp = container.querySelector('input[name="amountTL"]');
+        const noteInp = container.querySelector('input[name="note"]');
+        if (sel) {
+          sel.onchange = () => {
+            const id = sel.value;
+            if (remById[id] && amtInp) amtInp.value = remById[id];
+            if (labelById[id] && noteInp) noteInp.value = `${labelById[id]} ödemesi`;
+          };
+        }
       });
     };
   }
