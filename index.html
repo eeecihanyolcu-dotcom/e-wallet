@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>e-Cüzdan & Nakit Akışı Öngörü</title>
+  <title>e-Cüzdan &amp; Aylık Ödeme Takibi</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
@@ -13,7 +13,7 @@
       <div class="brand">
         <div class="brand-logo">💳</div>
         <div>
-          <h1>e-Cüzdan &amp; Nakit Öngörü</h1>
+          <h1>e-Cüzdan &amp; Ödeme Takibi</h1>
           <div class="brand-sub">
             <div style="display:inline-flex; align-items:center; gap:4px;">
               <button id="btn-month-prev" class="btn btn-ghost btn-sm" type="button" title="Önceki Ay">◀</button>
@@ -32,13 +32,11 @@
       </div>
     </header>
 
-    <!-- SEKMELER -->
+    <!-- SADE 4 SEKME -->
     <nav class="nav-tabs" aria-label="Ana Menü">
       <button class="nav-tab active" data-tab="kokpit" type="button">📊 Kokpit &amp; Ödemeler</button>
       <button class="nav-tab" data-tab="gecmis" type="button">📅 Aylık &amp; Yıllık Geçmiş</button>
-      <button class="nav-tab" data-tab="kartlar" type="button">💳 Kredi Kartları</button>
-      <button class="nav-tab" data-tab="simulator" type="button">🔮 Ya Alırsam? (Simülatör)</button>
-      <button class="nav-tab" data-tab="varliklar" type="button">🏦 Gelir, Kredi &amp; Döviz</button>
+      <button class="nav-tab" data-tab="varliklar" type="button">💳 Kartlar, Sabitler &amp; Krediler</button>
       <button class="nav-tab" data-tab="drive" type="button">☁️ Google Drive &amp; Yedek</button>
     </nav>
 
@@ -48,12 +46,12 @@
     <section id="tab-kokpit" class="tab-panel">
       <div id="kpi-grid" class="kpi-grid"></div>
 
-      <!-- Euro Bazli Maas & Beklenen / Yatan / Fark Modulu -->
+      <!-- Euro Bazli Maas Modulu -->
       <div id="salary-panel" class="panel">
         <div class="panel-head">
           <div>
-            <h2>💶 Aylık Euro Bazlı Maaş (Ayın 25'i TCMB EUR Kuru + Mesai + Yemek)</h2>
-            <p>Saatlik mesaide ilk 5 saat ×1,25, 5 saat üstü ×1,50 (base/225) otomatik hesaplanır.</p>
+            <h2>💶 Aylık Euro Bazlı Maaş (Ayın 25'i TCMB EUR Kuru)</h2>
+            <p>Değerleri değiştirdiğinde beklenen maaş, yatan farkı ve ay sonu kalan/eksik anında güncellenir.</p>
           </div>
           <button id="btn-save-salary" class="btn btn-green btn-sm" type="button">💾 Maaşı Güncelle</button>
         </div>
@@ -83,64 +81,25 @@
         <div id="salary-summary" class="salary-summary-grid"></div>
       </div>
 
-      <!-- Hizli KK Harcama & Ongoru Girisi -->
-      <div class="panel">
-        <div class="panel-head">
-          <div>
-            <h2>⚡ Hızlı Kredi Kartı Harcaması &amp; Anlık Ekstre Öngörüsü</h2>
-            <p>Ekstre kesilmeden harcamanı gir — hesap kesim gününe göre hangi aya yansıyacağını hemen hesaplasın.</p>
-          </div>
-        </div>
-        <div class="form-grid">
-          <label class="field">Kredi Kartı
-            <select id="q-card"></select>
-          </label>
-          <label class="field">Tutar (TL)
-            <input id="q-amount" type="number" min="1" step="10" placeholder="Örn: 4500" />
-          </label>
-          <label class="field">Taksit
-            <select id="q-inst">
-              <option value="1">Peşin (Tek Çekim)</option>
-              <option value="2">2 Taksit</option>
-              <option value="3">3 Taksit</option>
-              <option value="4">4 Taksit</option>
-              <option value="6">6 Taksit</option>
-              <option value="9">9 Taksit</option>
-              <option value="12">12 Taksit</option>
-            </select>
-          </label>
-          <label class="field">İşlem Tarihi
-            <input id="q-date" type="date" />
-          </label>
-          <label class="field">Açıklama
-            <input id="q-desc" type="text" placeholder="Örn: Market, Akaryakıt" maxlength="40" />
-          </label>
-          <div>
-            <button id="btn-q-add" class="btn btn-primary" type="button" style="width:100%;">+ Harcamayı Ekle</button>
-          </div>
-        </div>
-        <div id="q-preview" class="preview-strip hidden"></div>
-      </div>
-
       <div class="two-col">
-        <!-- Aylik Odeme Kontrol Listesi -->
+        <!-- Aylik Odeme Kontrol Listesi (Sabit + Kredi + 4 KK Ekstresi) -->
         <div class="panel">
           <div class="panel-head">
             <div>
-              <h2>✅ Bu Ayki Ödeme Kontrol Listesi</h2>
-              <p>Ödedikçe işaretle — kalan yükümlülük ve nakit durumun anında güncellensin.</p>
+              <h2>✅ Bu Ayki Ödemeler (Gün Sırasına Göre)</h2>
+              <p>Ödedikçe tik at — KK ekstresi kesilmeden tahmini tutar yazıp ✏️ ile güncelleyebilirsin.</p>
             </div>
             <span id="checklist-badge" class="pill green">0 / 0</span>
           </div>
           <div id="payment-checklist" class="checklist"></div>
         </div>
 
-        <!-- 6 Aylik Nakit Akisi Grafigi + Biten Taksitler -->
+        <!-- 6 Aylik Nakit Akisi Grafigi + Biten Krediler -->
         <div class="panel">
           <div class="panel-head">
             <div>
-              <h2>📈 6 Aylık Gelecek Nakit Akışı</h2>
-              <p>Yeşil: Gelir · Turuncu/Kırmızı: Sabit + Kredi + Tahmini KK Ekstreleri</p>
+              <h2>📈 6 Aylık Nakit Akışı Öngörüsü</h2>
+              <p>Yeşil: Gelir · Turuncu/Kırmızı: Sabit + Kredi + KK Ekstre Tahmini</p>
             </div>
             <label style="display:inline-flex; align-items:center; gap:6px; font-size:0.78rem; color:var(--muted); cursor:pointer;">
               <input id="chk-avg5-forecast" type="checkbox" style="width:auto;" checked />
@@ -149,20 +108,20 @@
           </div>
           <div id="forecast-chart" class="chart-bars"></div>
           <div style="margin-top:12px; padding-top:10px; border-top:1px solid var(--border);">
-            <div style="font-size:0.82rem; font-weight:700; color:var(--muted); margin-bottom:6px;">🎉 Biten Taksit &amp; Rahatlama Takvimi</div>
+            <div style="font-size:0.82rem; font-weight:700; color:var(--muted); margin-bottom:6px;">🎉 Biten Krediler / Rahatlama Takvimi</div>
             <div id="ending-timeline"></div>
           </div>
         </div>
       </div>
     </section>
 
-    <!-- 1B. AYLIK & YILLIK GECMIS SEKMESI -->
+    <!-- 2. AYLIK & YILLIK GECMIS SEKMESI -->
     <section id="tab-gecmis" class="tab-panel hidden">
       <div class="panel">
         <div class="panel-head">
           <div>
-            <h2>📅 Yıllık &amp; Aylık Geçmiş Defteri (2021 – 2026)</h2>
-            <p>İstediğin yılı filtrele, herhangi bir aya tıklayarak o ayın tüm kalemlerini Kokpit'te incele.</p>
+            <h2>📅 Yıllık &amp; Aylık Geçmiş Defteri</h2>
+            <p>İstediğin yılı filtrele, herhangi bir aya tıklayarak o ayın tüm kalemlerini ve maaşını incele veya düzenle.</p>
           </div>
           <div id="year-filter-bar" style="display:flex; gap:6px; flex-wrap:wrap;"></div>
         </div>
@@ -175,7 +134,7 @@
                 <th class="num">Base (€)</th>
                 <th class="num">EUR Kuru</th>
                 <th class="num">Gelir (₺)</th>
-                <th class="num">Toplam Gider (₺)</th>
+                <th class="num">Toplam Ödeme (₺)</th>
                 <th class="num">Aylık Net (₺)</th>
                 <th>Durum</th>
               </tr>
@@ -186,176 +145,53 @@
       </div>
     </section>
 
-    <!-- 2. KREDI KARTLARI SEKMESI -->
-    <section id="tab-kartlar" class="tab-panel hidden">
-      <div id="cards-visual-grid" class="cc-grid"></div>
-
+    <!-- 3. KART EKSTRELERI, SABITLER, KREDILER & BIRIKIM -->
+    <section id="tab-varliklar" class="tab-panel hidden">
+      <!-- 4 Kredi Karti Ekstre Yonetimi -->
       <div class="panel">
         <div class="panel-head">
           <div>
-            <h2>+ Yeni Kredi Kartı Ekle</h2>
-            <p>Hesap kesim gününü doğru girersen kesilmemiş harcamalar otomatik doğru aya atanır.</p>
+            <h2>💳 Kredi Kartı Ekstreleri (4 Kart)</h2>
+            <p>Sadece ekstre tutarı ve son ödeme günü — gelecek ay tahmini son 5 ay ortalamasından otomatik hesaplanır.</p>
           </div>
         </div>
+        <div id="cards-simple-grid" class="cc-grid" style="margin-bottom:14px;"></div>
         <div class="form-grid">
-          <label class="field">Kart Adı
-            <input id="c-name" type="text" placeholder="Örn: Axess / Akbank" />
-          </label>
-          <label class="field">Kart Limiti (TL)
-            <input id="c-limit" type="number" min="0" placeholder="100000" />
-          </label>
-          <label class="field">Hesap Kesim Günü (1-28)
-            <input id="c-cutoff" type="number" min="1" max="28" value="15" />
+          <label class="field">Yeni Kart Adı
+            <input id="c-name" type="text" placeholder="Örn: Akbank KK" />
           </label>
           <label class="field">Son Ödeme Günü (1-28)
-            <input id="c-due" type="number" min="1" max="28" value="25" />
+            <input id="c-due" type="number" min="1" max="28" value="4" />
           </label>
-          <label class="field">Kesilmiş Ekstre Borcu (TL)
+          <label class="field">Bu Ay Ekstre Tutarı (₺)
             <input id="c-billed" type="number" min="0" value="0" />
           </label>
-          <label class="field">Kart Rengi
+          <label class="field">Renk
             <select id="c-color">
-              <option value="#059669">Zümrüt Yeşili</option>
-              <option value="#2563EB">Kraliyet Mavisi</option>
-              <option value="#9333EA">Mor</option>
               <option value="#DC2626">Kırmızı</option>
-              <option value="#D97706">Altın Kehribar</option>
-              <option value="#0F766E">Turkuaz</option>
+              <option value="#9333EA">Mor</option>
+              <option value="#2563EB">Mavi</option>
+              <option value="#059669">Yeşil</option>
+              <option value="#D97706">Altın</option>
             </select>
           </label>
-          <div>
-            <button id="btn-add-card" class="btn btn-primary" type="button" style="width:100%;">+ Kartı Kaydet</button>
-          </div>
+          <button id="btn-add-card" class="btn btn-primary" type="button">+ Kart Ekle</button>
         </div>
       </div>
 
-      <div class="panel">
-        <div class="panel-head">
-          <div>
-            <h2>🧾 Girilen Kart Harcamaları &amp; Taksitler</h2>
-            <p>Her harcamanın hangi ekstre döneminden başlayıp kaç ay süreceğini görebilirsin.</p>
-          </div>
-        </div>
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>Tarih</th>
-                <th>Kart</th>
-                <th>Açıklama</th>
-                <th class="num">Toplam</th>
-                <th class="num">Taksit / Aylık</th>
-                <th>İlk Ekstre</th>
-                <th></th>
-              </tr>
-            </thead>
-            <tbody id="tx-table-body"></tbody>
-          </table>
-        </div>
-      </div>
-    </section>
-
-    <!-- 3. YA ALIRSAM SIMULATORU -->
-    <section id="tab-simulator" class="tab-panel hidden">
-      <div class="panel">
-        <div class="panel-head">
-          <div>
-            <h2>🔮 "Ya Alırsam?" Taksit &amp; Nakit Akışı Simülatörü</h2>
-            <p>Verilerini hiç bozmadan, olası bir harcamanın önümüzdeki 6 aylık cebine etkisini test et.</p>
-          </div>
-        </div>
-        <div class="form-grid">
-          <label class="field">Hangi Kartla?
-            <select id="sim-card"></select>
-          </label>
-          <label class="field">Toplam Tutar (TL)
-            <input id="sim-amount" type="number" min="0" step="100" value="24000" />
-          </label>
-          <label class="field">Taksit Sayısı
-            <select id="sim-inst">
-              <option value="1">Peşin (1)</option>
-              <option value="2">2 Taksit</option>
-              <option value="3">3 Taksit</option>
-              <option value="4">4 Taksit</option>
-              <option value="6" selected>6 Taksit</option>
-              <option value="9">9 Taksit</option>
-              <option value="12">12 Taksit</option>
-            </select>
-          </label>
-          <label class="field">Ne Zaman Alayım?
-            <select id="sim-timing">
-              <option value="today">Bugün Alırsam</option>
-              <option value="after_cutoff">Hesap Kesiminden 1 Gün Sonra Alırsam</option>
-            </select>
-          </label>
-          <label class="field">Açıklama (isteğe bağlı)
-            <input id="sim-desc" type="text" placeholder="Örn: Yeni Telefon / Tatil" value="Planlanan Alışveriş" />
-          </label>
-          <div>
-            <button id="btn-sim-commit" class="btn btn-green" type="button" style="width:100%;">✅ Gerçek Harcamaya Ekle</button>
-          </div>
-        </div>
-        <div id="sim-advice" class="preview-strip" style="margin-top:12px;"></div>
-      </div>
-
-      <div class="panel">
-        <div class="panel-head">
-          <div>
-            <h2>📊 6 Aylık Karşılaştırmalı Etki Tablosu</h2>
-            <p>Mevcut planın ile bu alışverişi yaptığındaki net kalan nakit farkı.</p>
-          </div>
-        </div>
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>Ay</th>
-                <th class="num">Mevcut Net Kalan</th>
-                <th class="num">Bu Alımla Fark</th>
-                <th class="num">Alırsam Net Kalan</th>
-                <th>Durum</th>
-              </tr>
-            </thead>
-            <tbody id="sim-table-body"></tbody>
-          </table>
-        </div>
-      </div>
-    </section>
-
-    <!-- 4. GELIR, KREDI & DOVIZ SEKMESI -->
-    <section id="tab-varliklar" class="tab-panel hidden">
       <div class="two-col">
-        <!-- Gelirler -->
-        <div class="panel">
-          <div class="panel-head"><h2>💰 Maaş &amp; Gelirler</h2></div>
-          <div class="form-grid" style="margin-bottom:12px;">
-            <label class="field">Gelir Adı<input id="inc-name" type="text" placeholder="Örn: Maaş" /></label>
-            <label class="field">Tutar (TL)<input id="inc-amount" type="number" min="1" placeholder="75000" /></label>
-            <label class="field">Tür
-              <select id="inc-rec">
-                <option value="true">Her Ay Düzenli</option>
-                <option value="false">Sadece Bu Ay</option>
-              </select>
-            </label>
-            <button id="btn-add-inc" class="btn btn-green" type="button">+ Ekle</button>
-          </div>
-          <div id="incomes-list" class="checklist"></div>
-        </div>
-
         <!-- Sabit Giderler -->
         <div class="panel">
           <div class="panel-head"><h2>🏠 Sabit Aylık Ödemeler</h2></div>
           <div class="form-grid" style="margin-bottom:12px;">
-            <label class="field">Ödeme Adı<input id="fix-name" type="text" placeholder="Örn: Kira, Elektrik" /></label>
-            <label class="field">Tutar (TL)<input id="fix-amount" type="number" min="1" placeholder="22000" /></label>
-            <label class="field">Ödeme Günü<input id="fix-day" type="number" min="1" max="31" value="10" /></label>
+            <label class="field">Ödeme Adı<input id="fix-name" type="text" placeholder="Örn: Kira, Bakıcı" /></label>
+            <label class="field">Tutar (₺)<input id="fix-amount" type="number" min="1" placeholder="40000" /></label>
+            <label class="field">Ödeme Günü<input id="fix-day" type="number" min="1" max="31" value="15" /></label>
             <button id="btn-add-fix" class="btn btn-primary" type="button">+ Ekle</button>
           </div>
           <div id="fixed-list" class="checklist"></div>
         </div>
-      </div>
 
-      <div class="two-col">
         <!-- Krediler -->
         <div class="panel">
           <div class="panel-head">
@@ -365,21 +201,40 @@
             </div>
           </div>
           <div class="form-grid" style="margin-bottom:12px;">
-            <label class="field">Kredi Adı<input id="ln-name" type="text" placeholder="Örn: İhtiyaç Kredisi" /></label>
-            <label class="field">Aylık Taksit (TL)<input id="ln-pay" type="number" min="1" placeholder="8500" /></label>
-            <label class="field">Kalan Taksit (Ay)<input id="ln-rem" type="number" min="1" max="120" value="6" /></label>
-            <label class="field">Ödeme Günü<input id="ln-day" type="number" min="1" max="31" value="20" /></label>
+            <label class="field">Kredi Adı<input id="ln-name" type="text" placeholder="Örn: Kredi Ak" /></label>
+            <label class="field">Aylık Taksit (₺)<input id="ln-pay" type="number" min="1" placeholder="15022" /></label>
+            <label class="field">Kalan Taksit (Ay)<input id="ln-rem" type="number" min="1" max="120" value="12" /></label>
+            <label class="field">Ödeme Günü<input id="ln-day" type="number" min="1" max="31" value="28" /></label>
             <button id="btn-add-loan" class="btn btn-amber" type="button">+ Kredi Ekle</button>
           </div>
           <div id="loans-list" class="checklist"></div>
         </div>
+      </div>
 
-        <!-- Coklu Para Birimi Varlik & Net Servet -->
+      <div class="two-col">
+        <!-- Ek Gelirler -->
+        <div class="panel">
+          <div class="panel-head"><h2>💰 Ek Gelirler (Maaş Dışı)</h2></div>
+          <div class="form-grid" style="margin-bottom:12px;">
+            <label class="field">Gelir Adı<input id="inc-name" type="text" placeholder="Örn: Prim / İkramiye" /></label>
+            <label class="field">Tutar (₺)<input id="inc-amount" type="number" min="1" placeholder="25000" /></label>
+            <label class="field">Tür
+              <select id="inc-rec">
+                <option value="false">Sadece Bu Ay</option>
+                <option value="true">Her Ay Düzenli</option>
+              </select>
+            </label>
+            <button id="btn-add-inc" class="btn btn-green" type="button">+ Ekle</button>
+          </div>
+          <div id="incomes-list" class="checklist"></div>
+        </div>
+
+        <!-- Coklu Para Birimi Birikim -->
         <div class="panel">
           <div class="panel-head">
             <div>
-              <h2>🪙 Birikim &amp; Çoklu Döviz (Net Servet)</h2>
-              <p>TL, Dolar, Euro ve Gram Altın varlıkların — toplam borçtan düşülerek Net Servetin hesaplanır.</p>
+              <h2>🪙 Birikim &amp; Çoklu Döviz</h2>
+              <p>TL, Dolar, Euro ve Gram Altın varlıkların ve güncel kurlar.</p>
             </div>
           </div>
           <div class="form-grid" style="margin-bottom:12px;">
@@ -399,14 +254,14 @@
       </div>
     </section>
 
-    <!-- 5. GOOGLE DRIVE & VERI MERKEZI -->
+    <!-- 4. GOOGLE DRIVE & VERI MERKEZI -->
     <section id="tab-drive" class="tab-panel hidden">
       <div class="two-col">
         <div class="panel">
           <div class="panel-head">
             <div>
               <h2>📁 1. Google Drive Masaüstü Dosyasına Canlı Bağlan</h2>
-              <p>Chrome/Edge'de Drive klasöründeki <code>butce_data.json</code> dosyasını bir kez seç — yaptığın her değişiklik otomatik Drive'a yazılır.</p>
+              <p>Drive klasöründeki <code>butce_data.json</code> dosyasını bir kez seç — her değişiklik otomatik Drive'a yazılır.</p>
             </div>
           </div>
           <div style="display:flex; gap:8px; flex-wrap:wrap;">
@@ -414,14 +269,14 @@
             <button id="btn-fs-create" class="btn btn-green" type="button">✨ Drive'da Yeni JSON Dosyası Oluştur</button>
           </div>
           <div id="fs-status" class="preview-strip" style="margin-top:10px;">
-            Henüz bağlı yerel/Drive dosyası yok. Şu an veriler tarayıcı hafızasında güvenle tutuluyor.
+            Henüz bağlı yerel/Drive dosyası yok. Şu an veriler tarayıcı hafızasında tutuluyor.
           </div>
         </div>
 
         <div class="panel">
           <div class="panel-head">
             <div>
-              <h2>💾 2. Taşınabilir JSON Yedek (Her Tarayıcı / Telefon)</h2>
+              <h2>💾 2. Taşınabilir JSON Yedek (Her Cihaz)</h2>
               <p>Verini tek bir <code>.json</code> dosyası olarak indirip Drive'a atabilir veya istediğin cihazda yükleyebilirsin.</p>
             </div>
           </div>
@@ -459,20 +314,21 @@
       <div class="panel">
         <div class="panel-head">
           <div>
-            <h2>🗓️ Dönem, Geçmiş Aylar ve Veri Yönetimi</h2>
-            <p>Yeni aya geçerken mevcut ay arşive kaydedilir, sabit giderler sıfırlanır, kredi taksitleri 1 düşer ve kesilmemiş KK harcamaları ekstreye taşınır.</p>
+            <h2>🗓️ Dönem ve Veri Yönetimi</h2>
+            <p>Yeni aya geçerken mevcut ay arşive kaydedilir, sabit gider tikleri sıfırlanır, kredi taksitleri 1 düşer ve KK ekstreleri son 5 ay ortalamasıyla başlar.</p>
           </div>
         </div>
         <div style="display:flex; gap:10px; flex-wrap:wrap; margin-bottom:12px;">
           <button id="btn-next-month" class="btn btn-primary" type="button">🗓️ Yeni Aya Geç</button>
-          <button id="btn-reset-empty" class="btn btn-danger" type="button">🧹 Kendi Verilerimle Sıfırdan Başla</button>
-          <button id="btn-load-sample" class="btn btn-ghost" type="button">✨ Örnek Veriyi Geri Yükle</button>
+          <button id="btn-reset-empty" class="btn btn-danger" type="button">🧹 Sıfırdan Başla (Boş)</button>
+          <button id="btn-load-sample" class="btn btn-ghost" type="button">✨ Örnek Veriyi Yükle</button>
         </div>
         <div id="history-list" class="checklist"></div>
       </div>
     </section>
   </div>
 
+  <!-- Duzenleme Modali -->
   <div id="edit-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
     <div class="modal-card">
       <h3 id="modal-title">Kalemi Düzenle</h3>
