@@ -542,6 +542,8 @@
   }
 
   function renderForecastChart(fc) {
+    const chk = $("chk-avg5-forecast");
+    if (chk) chk.checked = state.useCardAvgForecast !== false;
     const maxVal = Math.max(
       1,
       ...fc.months.map((m) => Math.max(m.incomeTotal, m.totalOutflow))
@@ -612,11 +614,11 @@
                 <strong style="color:#fde047;">${FE.formatTRY(cs.currentMonthUnbilled)}</strong>
               </div>
               <div class="cc-metric">
-                <span>Gelecek Dönem (Kesim Sonrası)</span>
-                <strong>${FE.formatTRY(cs.nextMonthUnbilled)}</strong>
+                <span>Gelecek Ay Tahmini (Son ${cs.avg5Months || 5} Ay Ort.)</span>
+                <strong style="color:#7dd3fc;">${FE.formatTRY(Math.max(cs.nextMonthUnbilled, cs.avg5 || 0))}</strong>
               </div>
               <div class="cc-metric">
-                <span>Toplam Kalan Taksit Borcu</span>
+                <span>Girilen Gelecek Taksitler</span>
                 <strong>${FE.formatTRY(cs.totalFutureDebt)}</strong>
               </div>
             </div>
@@ -948,6 +950,13 @@
   $("btn-privacy").onclick = () => {
     const on = document.body.classList.toggle("privacy-mode");
     $("btn-privacy").textContent = on ? "👁️ Göster" : "👁️ Gizle";
+  };
+
+  $("chk-avg5-forecast").onchange = async (e) => {
+    state.useCardAvgForecast = e.target.checked;
+    await saveState(true);
+    renderAll();
+    showToast(state.useCardAvgForecast ? "Gelecek aylarda son 5 ay KK ortalaması aktif!" : "Sadece girilen KK taksitleri gösteriliyor.");
   };
 
   async function applySalaryInputs(showMsg) {

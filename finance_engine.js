@@ -228,6 +228,7 @@
         appsScriptUrl: "",
         secretKey: ""
       },
+      useCardAvgForecast: true,
       monthlyLedger: {},
       monthHistory: []
     };
@@ -249,9 +250,43 @@
       assets: Object.assign({}, base.assets, raw.assets || {}),
       rates: Object.assign({}, base.rates, raw.rates || {}),
       driveSync: Object.assign({}, base.driveSync, raw.driveSync || {}),
+      useCardAvgForecast: raw.useCardAvgForecast !== false,
       monthlyLedger: raw.monthlyLedger && typeof raw.monthlyLedger === "object" ? raw.monthlyLedger : {},
       monthHistory: Array.isArray(raw.monthHistory) ? raw.monthHistory : []
     };
+  }
+
+  /**
+   * Her kredi karti icin monthlyLedger'daki son N (varsayilan 5) ayin ekstre ortalamasini hesaplar.
+   */
+  function computeCardRollingAverages(data, windowMonths) {
+    const win = Math.max(1, Number(windowMonths) || 5);
+    const ledger = data.monthlyLedger || {};
+    const activeM = data.activeMonth || currentMonthKey();
+    const pastKeys = Object.keys(ledger)
+      .filter((k) => k < activeM)
+      .sort()
+      .slice(-win);
+
+    const avgs = {};
+    (data.cards || []).forEach((c) => {
+      const targetName = String(c.name || "").trim().toLowerCase();
+      let sum = 0;
+      pastKeys.forEach((mk) => {
+        const rec = ledger[mk];
+        if (!rec || !Array.isArray(rec.items)) return;
+        const hit = rec.items.find((it) => String(it.name || "").trim().toLowerCase() === targetName);
+        if (hit) sum += Number(hit.amount) || 0;
+      });
+      const avg = pastKeys.length > 0 ? Math.round(sum / pastKeys.length) : 0;
+      avgs[c.id] = {
+        cardId: c.id,
+        name: c.name,
+        avg5: avg,
+        monthsUsed: pastKeys.length
+      };
+    });
+    return { windowMonths: pastKeys.length, byCard: avgs };
   }
 
   /**
@@ -289,6 +324,8 @@
     });
 
     const sal = computeSalary(data.salary);
+    const rolling = computeCardRollingAverages(data, 5);
+    const useAvg = data.useCardAvgForecast !== false;
     const months = [];
     for (let m = 0; m < count; m++) {
       const mKey = addMonths(startMonth, m);
@@ -355,9 +392,12 @@
         if (!sc.card) return;
         if (m >= sc.startOffset && m <= sc.endOffset) {
           const b = cardBreakdown[sc.card.id];
-          b.unbilled += sc.perMonth;
-          b.total += sc.perMonth;
-          if (sc.tx.isSimulated) b.simulatedPart += sc.perMonth;
+          if (sc.tx.isSimulated) {
+            b.simulatedPart += sc.perMonth;
+          } else {
+            b.unbilled += sc.perMonth;
+            b.total += sc.perMonth;
+          }
           if (sc.inst > 1 && m === sc.endOffset && !sc.tx.isSimulated) {
             endingItems.push({
               type: "installment",
@@ -365,6 +405,25 @@
               freedAmount: sc.perMonth
             });
           }
+        }
+      });
+
+      // Gelecek aylarda (m >= 1) son 5 ay KK ortalamasini taban tahmin olarak uygula
+      Object.values(cardBreakdown).forEach((b) => {
+        const avgInfo = rolling.byCard[b.cardId];
+        const avg5 = avgInfo ? avgInfo.avg5 : 0;
+        b.avg5Estimate = 0;
+        if (m >= 1 && useAvg && avg5 > 0) {
+          if (avg5 > b.unbilled) {
+            b.avg5Estimate = avg5 - b.unbilled;
+            b.unbilled = avg5;
+            b.total = b.billed + b.unbilled;
+          }
+        }
+        // Simule edilen harcama her zaman taban tahminin UZERINE eklenir
+        if (b.simulatedPart > 0) {
+          b.unbilled += b.simulatedPart;
+          b.total += b.simulatedPart;
         }
       });
 
@@ -422,11 +481,14 @@
       });
       const unpaidBilled = c.billedPaid ? 0 : (Number(c.billedBalance) || 0);
       const usedLimit = unpaidBilled + futureTotal;
+      const avgInfo = rolling.byCard[c.id];
       cardSummaries[c.id] = {
         cardId: c.id,
         unpaidBilled,
         currentMonthUnbilled,
         nextMonthUnbilled,
+        avg5: avgInfo ? avgInfo.avg5 : 0,
+        avg5Months: avgInfo ? avgInfo.monthsUsed : 0,
         totalFutureDebt: futureTotal,
         usedLimit,
         limitRatio: c.limit > 0 ? Math.min(1, usedLimit / c.limit) : 0,
@@ -437,7 +499,8 @@
     return {
       startMonth,
       months,
-      cardSummaries
+      cardSummaries,
+      rollingAverages: rolling
     };
   }
 
@@ -565,6 +628,7 @@
     createEmptyData,
     createSampleData,
     validateAndMigrateData,
+    computeCardRollingAverages,
     computeForecast,
     computeNetWorth,
     advanceToNextMonth
