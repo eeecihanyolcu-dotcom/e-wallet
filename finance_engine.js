@@ -776,6 +776,8 @@
     });
 
     let totalCalcTazminatTL = 0;
+    let totalPaidTazminatTL = 0;
+    let totalUnpaidTazminatTL = 0;
     let totalRecordedTazminatTL = 0;
     let apsiyonDebtTotalTL = 0;
     let apsiyonRemPrinTotalTL = 0;
@@ -794,9 +796,15 @@
           }
         }
       }
+      d.tazPaid = Math.round(d.tazPaid * 100) / 100;
+      d.tazAccruedUnpaid = Math.round(d.tazAccruedUnpaid * 100) / 100;
       d.tazTotal = Math.round((d.tazPaid + d.tazAccruedUnpaid) * 100) / 100;
+      totalPaidTazminatTL += d.tazPaid;
+      totalUnpaidTazminatTL += d.tazAccruedUnpaid;
       totalCalcTazminatTL += d.tazTotal;
     });
+    totalPaidTazminatTL = Math.round(totalPaidTazminatTL * 100) / 100;
+    totalUnpaidTazminatTL = Math.round(totalUnpaidTazminatTL * 100) / 100;
     totalCalcTazminatTL = Math.round(totalCalcTazminatTL * 100) / 100;
     totalRecordedTazminatTL = Math.round(totalRecordedTazminatTL * 100) / 100;
 
@@ -873,6 +881,8 @@
         avgUsdRate: paidUSD > 0 ? paidTL / paidUSD : (pays[0] ? Number(pays[0].usdRate) || 0 : 0),
         avgGoldRate: paidGOLD > 0 ? paidTL / paidGOLD : (pays[0] ? Number(pays[0].goldRate) || 0 : 0),
         calcTazminatTL: calcTaz,
+        tazPaidTL: aps ? aps.tazPaid : 0,
+        tazUnpaidTL: aps ? aps.tazAccruedUnpaid : 0,
         recordedTazminatTL: recTaz,
         apsiyonRemPrinTL: apsRemPrin,
         dailyInterestTL: rowDailyInt,
@@ -893,6 +903,8 @@
         totalPaidTL: Math.round(totalPaidTL * 100) / 100,
         totalRemainingTL: Math.round(totalRemainingTL * 100) / 100,
         totalCalcTazminatTL,
+        totalPaidTazminatTL,
+        totalUnpaidTazminatTL,
         totalRecordedTazminatTL,
         totalRemainingWithTazTL,
         totalPaidEUR,

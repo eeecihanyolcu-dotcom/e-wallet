@@ -1103,12 +1103,12 @@
       <div class="kpi-card">
         <div class="kpi-label">Apsiyon Gecikme Tazminatı</div>
         <div class="kpi-val text-red">${FE.formatTRY(t.totalCalcTazminatTL, true)}</div>
-        <div class="kpi-sub">${t.dailyAccruingTL > 0 ? `⚠️ Günlük +${FE.formatTRY(t.dailyAccruingTL, true)} işliyor` : "Aktif günlük faiz yok ✅"}</div>
+        <div class="kpi-sub">Tahsil edilen: <strong class="text-green">${FE.formatTRY(t.totalPaidTazminatTL, true)}</strong> · Kalan faiz: <strong class="text-red">${FE.formatTRY(t.totalUnpaidTazminatTL, true)}</strong></div>
       </div>
       <div class="kpi-card">
         <div class="kpi-label">Apsiyon Toplam Bakiye (${formatDateTR(asOf)})</div>
         <div class="kpi-val ${t.apsiyonBalanceTL > 0 ? "text-red" : "text-green"}">${FE.formatTRY(t.apsiyonBalanceTL, true)}</div>
-        <div class="kpi-sub">Apsiyon Borç: ${FE.formatTRY(t.apsiyonDebtTotalTL)} · Ödenen: ${FE.formatTRY(t.apsiyonPaidTotalTL)}</div>
+        <div class="kpi-sub">${t.dailyAccruingTL > 0 ? `⚠️ Günlük +${FE.formatTRY(t.dailyAccruingTL, true)} işliyor` : "Aktif günlük faiz yok ✅"}</div>
       </div>
     `;
 
@@ -1119,13 +1119,20 @@
     $("coop-interest-audit").innerHTML = `
       <div><strong>Hesap Tarihi:</strong> ${formatDateTR(asOf)} ${simAmt > 0 ? `· <span class="text-green">Simülasyon: +${FE.formatTRY(simAmt)} (${formatDateTR(simDate)})</span>` : ""}</div>
       <div style="margin-top:4px;">
-        <strong>Hesaplanan Toplam Tazminat:</strong> <span class="text-red coop-num">${FE.formatTRY(t.totalCalcTazminatTL, true)}</span>
-        ${t.totalRecordedTazminatTL > 0 ? ` · <strong>24.12.2026 PDF Ekstre:</strong> <span class="coop-num">${FE.formatTRY(t.totalRecordedTazminatTL, true)}</span>` : ""}
-        ${isPdfDate ? ` · <span class="${Math.abs(diffPdf) < 0.05 ? "text-green" : "text-amber"}"><strong>${Math.abs(diffPdf) < 0.05 ? "✅ %100 Birebir Eşleşti (0,00 ₺ fark)" : `Fark: ${FE.formatTRY(diffPdf, true)}`}</strong></span>` : ""}
+        <strong>Toplam Tazminat:</strong> <span class="text-red coop-num">${FE.formatTRY(t.totalCalcTazminatTL, true)}</span>
+        · <strong>Ödemelerden Kesilen (Ödenen):</strong> <span class="text-green coop-num">${FE.formatTRY(t.totalPaidTazminatTL, true)} ✅</span>
+        · <strong>Kalan (Ödenmemiş) Faiz:</strong> <span class="text-red coop-num">${FE.formatTRY(t.totalUnpaidTazminatTL, true)}</span>
+        ${isPdfDate ? ` · <span class="${Math.abs(diffPdf) < 0.05 ? "text-green" : "text-amber"}"><strong>${Math.abs(diffPdf) < 0.05 ? "✅ PDF ile 0,00 ₺ fark" : `PDF Fark: ${FE.formatTRY(diffPdf, true)}`}</strong></span>` : ""}
       </div>
-      ${auditRows.length ? `<div style="margin-top:6px; font-size:0.78rem; color:#cbd5e1;">` + auditRows.map((d) =>
-        `• <strong>${escapeHtml(d.label)}</strong>: ${FE.formatTRY(d.tazTotal, true)} ${d.remPrin > 1 ? `(Kalan anapara: ${FE.formatTRY(d.remPrin, true)})` : "(Kapandı)"}`
-      ).join("<br/>") + `</div>` : ""}
+      <div style="margin-top:5px; font-size:0.78rem; color:#fde68a;">
+        ℹ️ <strong>Apsiyon Mantığı:</strong> Yaptığın banka ödemelerinden önce geçmiş faizler (<strong>${FE.formatTRY(t.totalPaidTazminatTL, true)}</strong>) tahsil edildiği için, o tutar kadar anapara en son borca devretmiştir (Apsiyon kalan anapara: <strong>${FE.formatTRY(t.apsiyonRemPrinTotalTL, true)}</strong> + ödenmemiş faiz: <strong>${FE.formatTRY(t.totalUnpaidTazminatTL, true)}</strong> = <strong>${FE.formatTRY(t.apsiyonBalanceTL, true)}</strong>).
+      </div>
+      ${auditRows.length ? `<div style="margin-top:6px; font-size:0.78rem; color:#cbd5e1;">` + auditRows.map((d) => {
+        const badge = d.tazAccruedUnpaid <= 0.01
+          ? `<span class="text-green">Ödendi/Kesildi ✅</span>`
+          : `<span class="text-green">Kesilen: ${FE.formatTRY(d.tazPaid, true)}</span> · <span class="text-red">Kalan Faiz: ${FE.formatTRY(d.tazAccruedUnpaid, true)}</span> (Kalan anapara: ${FE.formatTRY(d.remPrin, true)})`;
+        return `• <strong>${escapeHtml(d.label)}</strong>: ${FE.formatTRY(d.tazTotal, true)} — ${badge}`;
+      }).join("<br/>") + `</div>` : ""}
     `;
 
     // 3) Doviz & Altin Ozet Seridi
@@ -1163,7 +1170,7 @@
       return true;
     });
 
-    let fSched = 0, fPaid = 0, fRem = 0, fTaz = 0;
+    let fSched = 0, fPaid = 0, fRem = 0, fTaz = 0, fTazPaid = 0, fTazUnpaid = 0;
     let fPaidEur = 0, fPaidUsd = 0, fPaidGold = 0;
     let fRemEur = 0, fRemUsd = 0, fRemGold = 0;
     let apsSepShown = false;
@@ -1175,6 +1182,8 @@
       fPaid += r.paidTL;
       fRem += r.remainingTL;
       fTaz += r.calcTazminatTL;
+      fTazPaid += r.tazPaidTL || 0;
+      fTazUnpaid += r.tazUnpaidTL || 0;
       fPaidEur += r.paidEUR;
       fPaidUsd += r.paidUSD;
       fPaidGold += r.paidGOLD;
@@ -1224,6 +1233,12 @@
         ? `<span class="est-fx" title="${escapeHtml(fxTip)}">~${FE.formatNum(r.remGOLD, 2)}</span>`
         : (isPartial ? `<span title="${escapeHtml(fxTip)}">${FE.formatNum(r.paidGOLD, 1)} <span class="est-fx">+~${FE.formatNum(r.remGOLD, 1)}</span></span>` : (rowTotalGold > 0 ? FE.formatNum(rowTotalGold, 2) : "—"));
 
+      const tazCell = r.calcTazminatTL <= 0
+        ? "—"
+        : (r.tazUnpaidTL <= 0.01
+          ? `<span class="text-green" title="Apsiyon tarafından ödemenden kesilerek tahsil edildi">${FE.formatNum(r.tazPaidTL, 2)} ✓</span>`
+          : `<span class="text-red" title="${escapeHtml(tazTitle)}">${FE.formatNum(r.tazUnpaidTL, 2)}</span>${r.tazPaidTL > 0 ? ` <span style="color:#86efac; font-size:0.7rem;" title="Ödemenden kesilen faiz">(+${FE.formatNum(r.tazPaidTL, 0)}✓)</span>` : ""}`);
+
       return `
         <tr class="${rowCls}">
           <td class="col-idx">${i + 1}</td>
@@ -1237,7 +1252,7 @@
           <td class="num coop-num">${usdCell}</td>
           <td class="num coop-num">${goldCell}</td>
           <td class="num coop-num ${r.remainingTL > 0 ? "text-amber" : ""}">${r.remainingTL > 0 ? FE.formatNum(r.remainingTL, 0) : "0"}</td>
-          <td class="num coop-num ${r.calcTazminatTL > 0 ? "text-red" : ""}" title="${escapeHtml(tazTitle)}">${r.calcTazminatTL > 0 ? FE.formatNum(r.calcTazminatTL, 2) : "—"}</td>
+          <td class="num coop-num">${tazCell}</td>
           <td>${badgeMap[r.status] || ""}</td>
           <td class="col-act">
             <button type="button" class="btn btn-ghost btn-sm" style="padding:3px 7px;" data-edit-coop="${escapeHtml(en.id)}" title="Satırı Düzenle">✏️</button>
@@ -1266,11 +1281,11 @@
         <td class="num coop-num text-green">$${FE.formatNum(fPaidUsd, 1)}</td>
         <td class="num coop-num text-green">${FE.formatNum(fPaidGold, 2)} gr</td>
         <td class="num">—</td>
-        <td class="num">—</td>
+        <td class="num coop-num text-green" title="Ödemelerinden kesilerek tahsil edilen faiz">${fTazPaid > 0 ? FE.formatNum(fTazPaid, 2) + " ✓" : "—"}</td>
         <td colspan="2"><span class="excel-badge paid">Ödenen</span></td>
       </tr>
       <tr class="foot-rem">
-        <td colspan="3">🗓️ ÖDENECEK (KALAN + TAZMİNAT · Güncel Kur)</td>
+        <td colspan="3">🗓️ ÖDENECEK (KALAN + KALAN FAİZ · Güncel Kur)</td>
         <td class="num coop-num text-amber">${FE.formatNum(fRemWithTaz, 0)} ₺</td>
         <td style="color:var(--muted); font-size:0.72rem;">Güncel Kur</td>
         <td class="num">—</td>
@@ -1278,8 +1293,8 @@
         <td class="num coop-num est-fx">~€${FE.formatNum(fRemWithTazEur, 1)}</td>
         <td class="num coop-num est-fx">~$${FE.formatNum(fRemWithTazUsd, 1)}</td>
         <td class="num coop-num est-fx">~${FE.formatNum(fRemWithTazGold, 2)} gr</td>
-        <td class="num coop-num text-amber">${FE.formatNum(fRem, 0)} ₺</td>
-        <td class="num coop-num text-red">${FE.formatNum(fTaz, 2)} ₺</td>
+        <td class="num coop-num text-amber" title="Apsiyon kalan anapara (faiz kesintisi devri dahil)">${FE.formatNum(fRem + fTazPaid, 0)} ₺</td>
+        <td class="num coop-num text-red" title="Henüz ödenmemiş bekleyen faiz">${FE.formatNum(fTazUnpaid, 2)} ₺</td>
         <td colspan="2"><span class="excel-badge upcoming">Ödenecek</span></td>
       </tr>
       <tr class="foot-total">
@@ -1292,7 +1307,7 @@
         <td class="num coop-num text-blue">$${FE.formatNum(fTotalUsd, 1)}</td>
         <td class="num coop-num text-blue">${FE.formatNum(fTotalGold, 2)} gr</td>
         <td class="num coop-num text-amber">${FE.formatNum(fRem, 0)} ₺</td>
-        <td class="num coop-num text-red">${FE.formatNum(fTaz, 2)} ₺</td>
+        <td class="num coop-num text-red" title="Toplam tahakkuk eden faiz (Ödenen + Kalan)">${FE.formatNum(fTaz, 2)} ₺</td>
         <td colspan="2"><span class="pill blue" style="padding:2px 7px; font-size:0.71rem;">Toplam</span></td>
       </tr>
     `;
