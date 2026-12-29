@@ -116,15 +116,16 @@
     const m0 = fc.months[0];
 
     renderMonthSelector();
+    $("salary-panel").classList.remove("hidden");
 
     const isPast = viewingMonth !== state.activeMonth && state.monthlyLedger && state.monthlyLedger[viewingMonth];
     if (isPast) {
       const rec = state.monthlyLedger[viewingMonth];
       renderPastMonthKokpit(rec);
+      renderSalaryModule(rec.salary || {});
     } else {
-      $("salary-panel").classList.remove("hidden");
       renderKPIs(m0, nw);
-      renderSalaryModule();
+      renderSalaryModule(state.salary || {});
       renderChecklist(m0);
     }
 
@@ -140,7 +141,6 @@
   }
 
   function renderPastMonthKokpit(rec) {
-    $("salary-panel").classList.add("hidden");
     const sal = rec.salary || {};
     const inc = Number(rec.incomeTotal) || 0;
     const out = Number(rec.totalOutflow) || 0;
@@ -167,7 +167,7 @@
       <div class="kpi-card">
         <div class="kpi-label">Aylık Net Sonuç</div>
         <div class="kpi-val ${net >= 0 ? "text-green" : "text-red"}">${net >= 0 ? "+" : ""}${FE.formatTRY(net)}</div>
-        <div class="kpi-sub">Geçmiş arşiv kaydı</div>
+        <div class="kpi-sub">Geçmiş ay — tüm değerleri düzenleyebilirsin</div>
       </div>
     `;
 
@@ -184,6 +184,7 @@
         </div>
         <div class="check-right">
           <span class="amount-tag">-${FE.formatTRY(it.amount)}</span>
+          <button type="button" class="btn btn-ghost btn-sm" data-edit-past="${idx}" title="Düzenle">✏️</button>
         </div>
       </div>
     `).join("") : `<div style="color:var(--muted); font-size:0.86rem;">Bu ayda kayıtlı harcama kalemi yok.</div>`;
@@ -196,6 +197,28 @@
           await saveState(true);
           renderAll();
         }
+      };
+    });
+
+    box.querySelectorAll("[data-edit-past]").forEach((btn) => {
+      btn.onclick = () => {
+        const i = Number(btn.dataset.editPast);
+        const it = rec.items[i];
+        if (!it) return;
+        openEditModal(`${FE.formatMonthLabel(rec.monthKey)} — Kalemi Düzenle`, [
+          { key: "name", label: "Kalem Adı", type: "text", value: it.name },
+          { key: "amount", label: "Tutar (TL)", type: "number", step: "0.01", value: it.amount },
+          { key: "day", label: "Ödeme Günü (1-31)", type: "number", value: it.day || "" }
+        ], async (vals) => {
+          it.name = String(vals.name || it.name).trim();
+          it.amount = Number(vals.amount) || 0;
+          it.day = vals.day ? Number(vals.day) : null;
+          rec.totalOutflow = Math.round(rec.items.reduce((s, x) => s + (Number(x.amount) || 0), 0) * 100) / 100;
+          rec.netCashFlow = Math.round(((Number(rec.incomeTotal) || 0) - rec.totalOutflow) * 100) / 100;
+          await saveState();
+          renderAll();
+          showToast("Geçmiş ay kalemi güncellendi!");
+        });
       };
     });
   }
@@ -262,8 +285,8 @@
     });
   }
 
-  function renderSalaryModule() {
-    const s = state.salary || {};
+  function renderSalaryModule(salObj) {
+    const s = salObj || state.salary || {};
     if (document.activeElement !== $("sal-base")) $("sal-base").value = s.base || 0;
     if (document.activeElement !== $("sal-kur")) $("sal-kur").value = s.kur || 0;
     if (document.activeElement !== $("sal-mesai")) $("sal-mesai").value = s.mesai || 0;
@@ -485,9 +508,14 @@
         </div>
         <div class="check-right">
           <span class="amount-tag ${it.isIncome ? "text-green" : ""}">${it.isIncome ? "+" : "-"}${FE.formatTRY(it.amount)}</span>
+          ${it.kind !== "salary" ? `<button type="button" class="btn btn-ghost btn-sm" data-edit-kind="${it.kind}" data-edit-id="${escapeHtml(it.id)}" title="Düzenle">✏️</button>` : ""}
         </div>
       </div>
     `).join("");
+
+    box.querySelectorAll("[data-edit-kind]").forEach((btn) => {
+      btn.onclick = () => editActiveItem(btn.dataset.editKind, btn.dataset.editId);
+    });
 
     box.querySelectorAll(".check-btn").forEach((btn) => {
       btn.onclick = async () => {
@@ -564,7 +592,10 @@
                 <div style="font-size:1.05rem; font-weight:800;">💳 ${escapeHtml(c.name)}</div>
                 <div style="font-size:0.76rem; opacity:0.85; margin-top:2px;">Kesim: Ayın ${c.cutoffDay}'i (${cs.daysToCutoff} gün kaldı) · Son Ödeme: ${c.dueDay}</div>
               </div>
-              <button class="btn btn-sm btn-danger" data-del-card="${escapeHtml(c.id)}" type="button">Sil</button>
+              <div style="display:flex; gap:6px;">
+                <button class="btn btn-sm btn-ghost" data-edit-card="${escapeHtml(c.id)}" type="button">✏️ Düzenle</button>
+                <button class="btn btn-sm btn-danger" data-del-card="${escapeHtml(c.id)}" type="button">Sil</button>
+              </div>
             </div>
             <div class="cc-bar"><div class="cc-bar-fill" style="width:${pct}%"></div></div>
             <div style="display:flex; justify-content:space-between; font-size:0.76rem; opacity:0.9;">
@@ -592,6 +623,10 @@
           </div>
         `;
       }).join("");
+
+      grid.querySelectorAll("[data-edit-card]").forEach((btn) => {
+        btn.onclick = () => editActiveItem("card_billed", btn.dataset.editCard);
+      });
 
       grid.querySelectorAll("[data-del-card]").forEach((btn) => {
         btn.onclick = async () => {
@@ -796,6 +831,103 @@
   }
 
   // -------------------------------------------------------------------------
+  // Evrensel Duzenleme Modali (Sabit, Kredi, Kart, Gelir, Gecmis Ay)
+  // -------------------------------------------------------------------------
+  let modalOnSave = null;
+  function openEditModal(title, fields, onSave) {
+    modalOnSave = onSave;
+    $("modal-title").textContent = title;
+    $("modal-fields").innerHTML = fields.map((f) => `
+      <label class="field">${escapeHtml(f.label)}
+        <input name="${escapeHtml(f.key)}" type="${escapeHtml(f.type || "text")}" ${f.step ? `step="${escapeHtml(f.step)}"` : ""} value="${escapeHtml(f.value)}" />
+      </label>
+    `).join("");
+    $("edit-modal").classList.remove("hidden");
+    const firstInput = $("modal-fields").querySelector("input");
+    if (firstInput) firstInput.focus();
+  }
+
+  function closeEditModal() {
+    $("edit-modal").classList.add("hidden");
+    modalOnSave = null;
+  }
+
+  $("modal-cancel").onclick = closeEditModal;
+  $("edit-modal").onclick = (e) => { if (e.target === $("edit-modal")) closeEditModal(); };
+  window.addEventListener("keydown", (e) => { if (e.key === "Escape") closeEditModal(); });
+  $("modal-form").onsubmit = async (e) => {
+    e.preventDefault();
+    if (!modalOnSave) return;
+    const vals = {};
+    $("modal-fields").querySelectorAll("input").forEach((inp) => { vals[inp.name] = inp.value; });
+    const fn = modalOnSave;
+    closeEditModal();
+    await fn(vals);
+  };
+
+  function editActiveItem(kind, id) {
+    if (kind === "fixed") {
+      const obj = state.fixedExpenses.find((x) => x.id === id);
+      if (!obj) return;
+      openEditModal("Sabit Ödemeyi Düzenle", [
+        { key: "name", label: "Ödeme Adı", type: "text", value: obj.name },
+        { key: "amount", label: "Tutar (TL)", type: "number", step: "0.01", value: obj.amount },
+        { key: "day", label: "Ödeme Günü (1-31)", type: "number", value: obj.day || 10 }
+      ], async (v) => {
+        obj.name = String(v.name || obj.name).trim();
+        obj.amount = Number(v.amount) || 0;
+        obj.day = Math.max(1, Math.min(31, Number(v.day) || 10));
+        await saveState(); renderAll(); showToast("Sabit ödeme güncellendi!");
+      });
+    } else if (kind === "loan") {
+      const obj = state.loans.find((x) => x.id === id);
+      if (!obj) return;
+      openEditModal("Krediyi Düzenle", [
+        { key: "name", label: "Kredi Adı", type: "text", value: obj.name },
+        { key: "monthlyPayment", label: "Aylık Taksit (TL)", type: "number", step: "0.01", value: obj.monthlyPayment },
+        { key: "remainingInstallments", label: "Kalan Taksit (Ay)", type: "number", value: obj.remainingInstallments },
+        { key: "day", label: "Ödeme Günü (1-31)", type: "number", value: obj.day || 20 }
+      ], async (v) => {
+        obj.name = String(v.name || obj.name).trim();
+        obj.monthlyPayment = Number(v.monthlyPayment) || 0;
+        obj.remainingInstallments = Math.max(0, Number(v.remainingInstallments) || 0);
+        obj.day = Math.max(1, Math.min(31, Number(v.day) || 20));
+        await saveState(); renderAll(); showToast("Kredi güncellendi!");
+      });
+    } else if (kind === "card_billed") {
+      const obj = state.cards.find((x) => x.id === id);
+      if (!obj) return;
+      openEditModal("Kredi Kartını Düzenle", [
+        { key: "name", label: "Kart Adı", type: "text", value: obj.name },
+        { key: "limit", label: "Kart Limiti (TL)", type: "number", step: "100", value: obj.limit },
+        { key: "cutoffDay", label: "Hesap Kesim Günü (1-28)", type: "number", value: obj.cutoffDay },
+        { key: "dueDay", label: "Son Ödeme Günü (1-28)", type: "number", value: obj.dueDay },
+        { key: "billedBalance", label: "Kesilmiş Ekstre Borcu (TL)", type: "number", step: "0.01", value: obj.billedBalance }
+      ], async (v) => {
+        obj.name = String(v.name || obj.name).trim();
+        obj.limit = Number(v.limit) || 0;
+        obj.cutoffDay = Math.max(1, Math.min(28, Number(v.cutoffDay) || 15));
+        obj.dueDay = Math.max(1, Math.min(28, Number(v.dueDay) || 25));
+        obj.billedBalance = Number(v.billedBalance) || 0;
+        await saveState(); renderAll(); showToast("Kredi kartı güncellendi!");
+      });
+    } else if (kind === "income") {
+      const obj = state.incomes.find((x) => x.id === id);
+      if (!obj) return;
+      openEditModal("Geliri Düzenle", [
+        { key: "name", label: "Gelir Adı", type: "text", value: obj.name },
+        { key: "amount", label: "Tutar (TL)", type: "number", step: "0.01", value: obj.amount },
+        { key: "day", label: "Gün (1-31)", type: "number", value: obj.day || 1 }
+      ], async (v) => {
+        obj.name = String(v.name || obj.name).trim();
+        obj.amount = Number(v.amount) || 0;
+        obj.day = Math.max(1, Math.min(31, Number(v.day) || 1));
+        await saveState(); renderAll(); showToast("Gelir güncellendi!");
+      });
+    }
+  }
+
+  // -------------------------------------------------------------------------
   // Etkilesimler
   // -------------------------------------------------------------------------
   $("hdr-month-select").onchange = (e) => {
@@ -819,14 +951,30 @@
   };
 
   async function applySalaryInputs(showMsg) {
-    state.salary = Object.assign({}, state.salary || {}, {
+    const newSal = {
       base: Number($("sal-base").value) || 0,
       kur: Number($("sal-kur").value) || 0,
       mesai: Number($("sal-mesai").value) || 0,
       mesaiMode: $("sal-mesai-mode").value || "hours",
       yemek: Number($("sal-yemek").value) || 0,
       yatan: Number($("sal-yatan").value) || 0
-    });
+    };
+    const isPast = viewingMonth !== state.activeMonth && state.monthlyLedger && state.monthlyLedger[viewingMonth];
+    if (isPast) {
+      const rec = state.monthlyLedger[viewingMonth];
+      const calc = FE.computeSalary(newSal);
+      rec.salary = Object.assign({}, rec.salary || {}, newSal, { beklenen: calc.beklenen, fark: calc.fark });
+      rec.incomeTotal = calc.activeAmount;
+      rec.netCashFlow = Math.round((rec.incomeTotal - (Number(rec.totalOutflow) || 0)) * 100) / 100;
+    } else {
+      state.salary = Object.assign({}, state.salary || {}, newSal);
+      if (state.monthlyLedger && state.monthlyLedger[state.activeMonth]) {
+        const rec = state.monthlyLedger[state.activeMonth];
+        const calc = FE.computeSalary(state.salary);
+        rec.salary = Object.assign({}, rec.salary || {}, newSal, { beklenen: calc.beklenen, fark: calc.fark });
+        rec.incomeTotal = calc.activeAmount;
+      }
+    }
     await saveState(true);
     renderAll();
     if (showMsg) showToast("Maaş hesabı güncellendi!");
